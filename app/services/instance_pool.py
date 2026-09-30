@@ -2,7 +2,7 @@ import threading
 from typing import Callable
 import httpx
 
-from ..models.instance import MinerUInstance, InstanceStatus, BackendType
+from ..models.instance import MinerUInstance, InstanceStatus
 from ..utils.time import utc_now
 
 
@@ -29,8 +29,7 @@ class InstancePool:
 
     def add_instance(self, url: str, name: str, backend: str = "pipeline") -> MinerUInstance:
         """Add a new instance to the pool."""
-        backend_type = BackendType(backend) if backend else BackendType.PIPELINE
-        instance = MinerUInstance(name=name, url=url.rstrip("/"), backend=backend_type)
+        instance = MinerUInstance(name=name, url=url.rstrip("/"), backend=backend)
         with self._lock:
             self._instances[instance.id] = instance
             self._notify_change()
@@ -57,7 +56,7 @@ class InstancePool:
             if url is not None:
                 instance.url = url.rstrip("/")
             if backend is not None:
-                instance.backend = BackendType(backend)
+                instance.backend = backend
             self._notify_change()
             return instance
 

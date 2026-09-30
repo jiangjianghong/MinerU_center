@@ -68,6 +68,10 @@ export default {
     backend: 'BACKEND.ENGINE',
     backendPipeline: 'Pipeline (CPU)',
     backendVllm: 'vLLM Async Engine (GPU)',
+    backendCustom: 'Custom',
+    backendCustomDesc: 'Enter a backend name',
+    backendCustomPlaceholder: 'Enter a BACKEND value, e.g. my-backend',
+    backendRequired: 'Please enter a custom BACKEND value',
     editNode: 'EDIT.SERVER.NODE',
     updateSuccess: 'Node updated',
     cannotEditUrl: 'Cannot edit URL while task is running'

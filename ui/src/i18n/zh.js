@@ -68,6 +68,10 @@ export default {
     backend: '后端引擎',
     backendPipeline: 'Pipeline (CPU)',
     backendVllm: 'vLLM Async Engine (GPU)',
+    backendCustom: '自定义',
+    backendCustomDesc: '输入后端引擎名称',
+    backendCustomPlaceholder: '请输入 BACKEND 值，例如 my-backend',
+    backendRequired: '请输入自定义 BACKEND 值',
     editNode: '编辑服务器节点',
     updateSuccess: '节点更新成功',
     cannotEditUrl: '运行任务中，无法修改地址'

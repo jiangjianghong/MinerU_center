@@ -1,6 +1,7 @@
 from enum import Enum
 from datetime import datetime
-from pydantic import BaseModel, Field
+from typing import Annotated
+from pydantic import BaseModel, Field, StringConstraints
 import uuid
 
 
@@ -16,6 +17,10 @@ class BackendType(str, Enum):
     """MinerU backend types"""
     PIPELINE = "pipeline"
     VLLM_ASYNC_ENGINE = "vllm-async-engine"
+    VLLM_ENGINE = "vllm-engine"
+
+
+BackendName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class MinerUInstance(BaseModel):
@@ -28,7 +33,7 @@ class MinerUInstance(BaseModel):
     failed_tasks: int = 0
     last_heartbeat: datetime | None = None
     enabled: bool = True
-    backend: BackendType = BackendType.PIPELINE
+    backend: BackendName = BackendType.PIPELINE.value
 
     class Config:
         use_enum_values = True
@@ -38,13 +43,13 @@ class MinerUInstance(BaseModel):
 class InstanceCreate(BaseModel):
     name: str
     url: str
-    backend: BackendType = BackendType.PIPELINE
+    backend: BackendName = BackendType.PIPELINE.value
 
 
 class InstanceUpdate(BaseModel):
     name: str | None = None
     url: str | None = None
-    backend: BackendType | None = None
+    backend: BackendName | None = None
 
 
 class InstanceResponse(BaseModel):

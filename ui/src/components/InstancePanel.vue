@@ -135,24 +135,26 @@
                 <label class="form-label">{{ t('instances.backend') }}</label>
                 <div class="backend-selector">
                   <button
+                    v-for="option in backendOptions"
+                    :key="option.value"
                     type="button"
                     class="backend-option"
-                    :class="{ active: newInstance.backend === 'pipeline' }"
-                    @click="newInstance.backend = 'pipeline'"
+                    :class="{ active: newInstance.backend === option.value }"
+                    :aria-pressed="newInstance.backend === option.value"
+                    @click="newInstance.backend = option.value"
                   >
-                    <span class="backend-label">Pipeline</span>
-                    <span class="backend-desc">CPU</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="backend-option"
-                    :class="{ active: newInstance.backend === 'vllm-async-engine' }"
-                    @click="newInstance.backend = 'vllm-async-engine'"
-                  >
-                    <span class="backend-label">vLLM</span>
-                    <span class="backend-desc">GPU</span>
+                    <span class="backend-label">{{ option.label || t('instances.backendCustom') }}</span>
+                    <span class="backend-desc">{{ option.description || t('instances.backendCustomDesc') }}</span>
                   </button>
                 </div>
+                <input
+                  v-if="newInstance.backend === 'custom'"
+                  v-model="newInstance.customBackend"
+                  type="text"
+                  class="clay-input custom-backend-input"
+                  :aria-label="t('instances.backendCustom')"
+                  :placeholder="t('instances.backendCustomPlaceholder')"
+                />
               </div>
             </div>
 
@@ -212,24 +214,26 @@
                 <label class="form-label">{{ t('instances.backend') }}</label>
                 <div class="backend-selector">
                   <button
+                    v-for="option in backendOptions"
+                    :key="option.value"
                     type="button"
                     class="backend-option"
-                    :class="{ active: editInstance.backend === 'pipeline' }"
-                    @click="editInstance.backend = 'pipeline'"
+                    :class="{ active: editInstance.backend === option.value }"
+                    :aria-pressed="editInstance.backend === option.value"
+                    @click="editInstance.backend = option.value"
                   >
-                    <span class="backend-label">Pipeline</span>
-                    <span class="backend-desc">CPU</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="backend-option"
-                    :class="{ active: editInstance.backend === 'vllm-async-engine' }"
-                    @click="editInstance.backend = 'vllm-async-engine'"
-                  >
-                    <span class="backend-label">vLLM</span>
-                    <span class="backend-desc">GPU</span>
+                    <span class="backend-label">{{ option.label || t('instances.backendCustom') }}</span>
+                    <span class="backend-desc">{{ option.description || t('instances.backendCustomDesc') }}</span>
                   </button>
                 </div>
+                <input
+                  v-if="editInstance.backend === 'custom'"
+                  v-model="editInstance.customBackend"
+                  type="text"
+                  class="clay-input custom-backend-input"
+                  :aria-label="t('instances.backendCustom')"
+                  :placeholder="t('instances.backendCustomPlaceholder')"
+                />
               </div>
             </div>
 
@@ -260,17 +264,31 @@ const store = useMainStore()
 const { instances } = storeToRefs(store)
 const { t } = useI18n()
 
+const backendPresets = [
+  { value: 'pipeline', label: 'Pipeline', description: 'pipeline' },
+  { value: 'vllm-async-engine', label: 'vLLM Async', description: 'vllm-async-engine' },
+  { value: 'vllm-engine', label: 'vLLM Engine', description: 'vllm-engine' }
+]
+const backendOptions = [...backendPresets, { value: 'custom' }]
+
+function resolveBackend(form) {
+  return (form.backend === 'custom' ? form.customBackend : form.backend).trim()
+}
+
 const showAddDialog = ref(false)
-const newInstance = reactive({ name: '', url: '', backend: 'pipeline' })
+const newInstance = reactive({ name: '', url: '', backend: 'pipeline', customBackend: '' })
 
 const showEditDialog = ref(false)
-const editInstance = reactive({ id: '', name: '', url: '', backend: 'pipeline', hasRunningTask: false })
+const editInstance = reactive({ id: '', name: '', url: '', backend: 'pipeline', customBackend: '', hasRunningTask: false })
 
 function openEditDialog(instance) {
   editInstance.id = instance.id
   editInstance.name = instance.name
   editInstance.url = instance.url
-  editInstance.backend = instance.backend || 'pipeline'
+  const backend = instance.backend || 'pipeline'
+  const isPreset = backendPresets.some(option => option.value === backend)
+  editInstance.backend = isPreset ? backend : 'custom'
+  editInstance.customBackend = isPreset ? '' : backend
   editInstance.hasRunningTask = !!instance.current_task_id
   showEditDialog.value = true
 }
@@ -280,9 +298,14 @@ async function saveEditInstance() {
     ElMessage.warning(t('instances.fillAllFields'))
     return
   }
+  const backend = resolveBackend(editInstance)
+  if (!backend) {
+    ElMessage.warning(t('instances.backendRequired'))
+    return
+  }
   const data = {
     name: editInstance.name,
-    backend: editInstance.backend
+    backend
   }
   // Only include URL if no running task
   if (!editInstance.hasRunningTask) {
@@ -302,13 +325,19 @@ async function addInstance() {
     ElMessage.warning(t('instances.fillAllFields'))
     return
   }
-  const success = await store.addInstance(newInstance.name, newInstance.url, newInstance.backend)
+  const backend = resolveBackend(newInstance)
+  if (!backend) {
+    ElMessage.warning(t('instances.backendRequired'))
+    return
+  }
+  const success = await store.addInstance(newInstance.name, newInstance.url, backend)
   if (success) {
     ElMessage.success(t('instances.addSuccess'))
     showAddDialog.value = false
     newInstance.name = ''
     newInstance.url = ''
     newInstance.backend = 'pipeline'
+    newInstance.customBackend = ''
   } else {
     ElMessage.error(t('instances.addFailed'))
   }
@@ -817,8 +846,13 @@ async function toggleInstance(id, enable) {
 
 /* Backend Selector */
 .backend-selector {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+
+.custom-backend-input {
+  margin-top: 12px;
 }
 
 .backend-option {
@@ -859,6 +893,7 @@ async function toggleInstance(id, enable) {
 }
 
 .backend-desc {
+  overflow-wrap: anywhere;
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-light);

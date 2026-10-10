@@ -9,12 +9,19 @@
     </div>
 
     <!-- Main Content -->
-    <Dashboard />
+    <Dashboard v-if="currentView === 'dashboard'" />
+    <DebugView v-else />
   </div>
 </template>
 
 <script setup>
+import { storeToRefs } from 'pinia'
+import { useMainStore } from './stores'
 import Dashboard from './views/Dashboard.vue'
+import DebugView from './views/DebugView.vue'
+
+const store = useMainStore()
+const { currentView } = storeToRefs(store)
 </script>
 
 <style>

@@ -163,9 +163,10 @@ export default {
     selected: 'Selected',
     clear: 'Clear',
     options: {
-      title: 'Parse Options', backend: 'Backend', lang: 'Language', parseMethod: 'Parse Method',
-      formula: 'Formula', table: 'Table', priority: 'Priority',
-      startPage: 'Start Page', endPage: 'End Page',
+      title: 'Parse Options', backend: 'Backend', customBackend: 'Custom backend', lang: 'Language', parseMethod: 'Parse Method',
+      returnMd: 'Return Markdown', returnMiddleJson: 'Return middle_json',
+      returnImages: 'Return images', returnModelOutput: 'Return model output',
+      priority: 'Priority', startPage: 'Start Page', endPage: 'End Page', allPages: 'Empty = all pages',
     },
     submit: 'Parse',
     submitting: 'Uploading…',

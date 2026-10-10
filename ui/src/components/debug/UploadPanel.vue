@@ -21,24 +21,31 @@
       <div class="opt-title">{{ t('debug.options.title') }}</div>
       <label class="opt-row"><span>{{ t('debug.options.backend') }}</span>
         <select v-model="opts.backend">
-          <option value="auto">auto</option><option value="pipeline">pipeline</option>
-          <option value="vlm-engine">vlm-engine</option><option value="vllm-async-engine">vllm-async-engine</option>
+          <option value="vlm-engine">vlm-engine</option>
+          <option value="vllm-async-engine">vllm-async-engine</option>
+          <option value="custom">custom</option>
         </select>
+      </label>
+      <label v-if="opts.backend === 'custom'" class="opt-row">
+        <span>{{ t('debug.options.customBackend') }}</span>
+        <input v-model="opts.customBackend" type="text" placeholder="backend" />
       </label>
       <label class="opt-row"><span>{{ t('debug.options.lang') }}</span><input v-model="opts.lang_list" type="text" /></label>
       <label class="opt-row"><span>{{ t('debug.options.parseMethod') }}</span>
         <select v-model="opts.parse_method"><option value="auto">auto</option><option value="txt">txt</option><option value="ocr">ocr</option></select>
       </label>
-      <label class="opt-row toggle"><span>{{ t('debug.options.formula') }}</span><input v-model="opts.formula_enable" type="checkbox" /></label>
-      <label class="opt-row toggle"><span>{{ t('debug.options.table') }}</span><input v-model="opts.table_enable" type="checkbox" /></label>
+      <label class="opt-row toggle"><span>{{ t('debug.options.returnMd') }}</span><input v-model="opts.return_md" type="checkbox" /></label>
+      <label class="opt-row toggle"><span>{{ t('debug.options.returnMiddleJson') }}</span><input v-model="opts.return_middle_json" type="checkbox" /></label>
+      <label class="opt-row toggle"><span>{{ t('debug.options.returnImages') }}</span><input v-model="opts.return_images" type="checkbox" /></label>
+      <label class="opt-row toggle"><span>{{ t('debug.options.returnModelOutput') }}</span><input v-model="opts.return_model_output" type="checkbox" /></label>
       <label class="opt-row"><span>{{ t('debug.options.priority') }}</span><input v-model.number="opts.priority" type="number" min="1" max="10" /></label>
       <div class="opt-row range">
         <label><span>{{ t('debug.options.startPage') }}</span><input v-model="opts.start_page_id" type="number" min="0" /></label>
-        <label><span>{{ t('debug.options.endPage') }}</span><input v-model="opts.end_page_id" type="number" min="0" /></label>
+        <label><span>{{ t('debug.options.endPage') }}</span><input v-model="opts.end_page_id" type="number" min="0" :placeholder="t('debug.options.allPages')" /></label>
       </div>
     </div>
 
-    <button class="clay-btn btn-primary submit-btn" :disabled="busy || !file" @click="submit">
+    <button class="clay-btn btn-primary submit-btn" :disabled="busy || !file || !backendValid" @click="submit">
       {{ busy ? t('debug.submitting') : (isTerminal ? t('debug.resend') : t('debug.submit')) }}
     </button>
 
@@ -69,13 +76,15 @@ const file = ref(null)
 const dragOver = ref(false)
 const localError = ref('')
 const opts = reactive({
-  backend: 'auto', lang_list: 'ch', parse_method: 'auto',
-  formula_enable: true, table_enable: true, priority: 5,
-  start_page_id: 0, end_page_id: 99999,
+  backend: 'vllm-async-engine', customBackend: '',
+  lang_list: 'ch', parse_method: 'auto',
+  return_md: true, return_middle_json: true, return_images: true, return_model_output: false,
+  priority: 5, start_page_id: 0, end_page_id: '',
 })
 
 const busy = computed(() => ['uploading', 'pending', 'running'].includes(props.status))
 const isTerminal = computed(() => ['completed', 'failed'].includes(props.status))
+const backendValid = computed(() => opts.backend !== 'custom' || !!opts.customBackend.trim())
 const sizeText = computed(() => (file.value ? `${(file.value.size / 1048576).toFixed(2)} MB` : ''))
 
 const statusText = computed(() => {
@@ -111,14 +120,21 @@ function setFile(f) {
 }
 function clear() { file.value = null; if (input.value) input.value.value = '' }
 function submit() {
-  if (!file.value) return
+  if (!file.value || !backendValid.value) return
+  const backend = opts.backend === 'custom' ? opts.customBackend.trim() : opts.backend
   emit('submit', {
     file: file.value,
     options: {
-      backend: opts.backend, lang_list: opts.lang_list, parse_method: opts.parse_method,
-      formula_enable: opts.formula_enable ? 'true' : 'false',
-      table_enable: opts.table_enable ? 'true' : 'false',
-      priority: opts.priority, start_page_id: opts.start_page_id, end_page_id: opts.end_page_id,
+      backend,
+      lang_list: opts.lang_list,
+      parse_method: opts.parse_method,
+      return_md: opts.return_md ? 'true' : 'false',
+      return_middle_json: opts.return_middle_json ? 'true' : 'false',
+      return_images: opts.return_images ? 'true' : 'false',
+      return_model_output: opts.return_model_output ? 'true' : 'false',
+      priority: opts.priority,
+      start_page_id: opts.start_page_id,
+      end_page_id: opts.end_page_id === '' ? '99999' : opts.end_page_id,
     },
   })
 }

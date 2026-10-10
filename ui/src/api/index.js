@@ -56,4 +56,16 @@ export const statsApi = {
   get: () => api.get('/stats')
 }
 
+// Debug API (dedicated long-timeout instance for upload)
+const debugHttp = axios.create({ baseURL: '/api/debug', timeout: 600000 })
+
+export const debugApi = {
+  create: (formData, onUploadProgress) =>
+    debugHttp.post('/tasks', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress,
+    }),
+  get: (taskId) => debugHttp.get(`/tasks/${taskId}`),
+}
+
 export default api

@@ -26,6 +26,8 @@ export const useMainStore = defineStore('main', () => {
   })
 
   const dataFresh = ref(false)
+  const currentView = ref('dashboard')  // 'dashboard' | 'debug'
+  function setView(view) { currentView.value = view }
   let pollTimer = null
   let pollInFlight = false
   let polling = false
@@ -282,6 +284,7 @@ export const useMainStore = defineStore('main', () => {
     config,
     dataFresh,
     taskListDialog,
+    currentView,
 
     // Getters
     totalPending,
@@ -307,6 +310,7 @@ export const useMainStore = defineStore('main', () => {
     retryAllTasks,
     fetchTasksByStatus,
     openTaskListDialog,
-    closeTaskListDialog
+    closeTaskListDialog,
+    setView
   }
 })

@@ -153,5 +153,38 @@ export default {
     processingTime: 'PROC TIME',
     retryCount: 'RETRIES',
     requestUrl: 'CLIENT IP'
+  },
+  debug: {
+    nav: 'File Debug',
+    backToDashboard: 'Back to Monitor',
+    title: 'File Debug',
+    subtitle: 'Upload a file · inspect parse results',
+    dropHint: 'Click or drag a PDF here',
+    selected: 'Selected',
+    clear: 'Clear',
+    options: {
+      title: 'Parse Options', backend: 'Backend', lang: 'Language', parseMethod: 'Parse Method',
+      formula: 'Formula', table: 'Table', priority: 'Priority',
+      startPage: 'Start Page', endPage: 'End Page',
+    },
+    submit: 'Parse',
+    submitting: 'Uploading…',
+    uploadProgress: 'Upload {n}%',
+    statusLabel: 'Status',
+    position: 'Queued, {n} task(s) ahead',
+    waitingInstance: 'Waiting for an idle instance…',
+    running: 'Parsing…',
+    resend: 'Parse again',
+    tabs: { markdown: 'Markdown', images: 'Images', bbox: 'PDF+Bbox', json: 'Raw JSON' },
+    download: { json: 'Download JSON', md: 'Download Markdown', image: 'Download image' },
+    empty: 'Results appear here after parsing',
+    noImages: 'No images in result',
+    noBbox: 'No bbox data or not a PDF',
+    pageNav: 'Page {cur} / {total}',
+    errors: {
+      type: 'Only PDF files are supported', size: 'File exceeds the 50MB limit',
+      queueFull: 'Queue is full, try again later', tooLarge: 'File too large',
+      failed: 'Parse failed', network: 'Request failed',
+    },
   }
 }

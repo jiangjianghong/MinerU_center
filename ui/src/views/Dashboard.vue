@@ -37,6 +37,8 @@
           {{ locale === 'zh' ? '中' : 'EN' }}
         </button>
 
+        <button class="clay-btn-icon" @click="store.setView('debug')" :title="t('debug.nav')">🐞</button>
+
         <button class="clay-btn-icon" @click="showConfig = true" :title="t('common.config')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="3"/>

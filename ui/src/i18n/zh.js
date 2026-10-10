@@ -153,5 +153,37 @@ export default {
     processingTime: '已处理时长',
     retryCount: '重试次数',
     requestUrl: '请求端 IP'
+  },
+  debug: {
+    nav: '文件调试',
+    backToDashboard: '返回监控',
+    title: '文件调试',
+    subtitle: '上传文件 · 查看解析结果',
+    dropHint: '点击或拖拽 PDF 到此处',
+    selected: '已选择',
+    clear: '清除',
+    options: {
+      title: '解析参数', backend: '后端', lang: '语言', parseMethod: '解析方式',
+      formula: '公式解析', table: '表格解析', priority: '优先级',
+      startPage: '起始页', endPage: '结束页',
+    },
+    submit: '开始解析',
+    submitting: '上传中…',
+    uploadProgress: '上传 {n}%',
+    statusLabel: '状态',
+    position: '排队中，前方 {n} 个任务',
+    waitingInstance: '等待空闲实例…',
+    running: '正在解析…',
+    resend: '重新解析',
+    tabs: { markdown: 'Markdown', images: '图片', bbox: 'PDF+Bbox', json: '原始 JSON' },
+    download: { json: '下载 JSON', md: '下载 Markdown', image: '下载图片' },
+    empty: '上传并解析后在此查看结果',
+    noImages: '结果中无图片',
+    noBbox: '无 bbox 数据或非 PDF',
+    pageNav: '第 {cur} / {total} 页',
+    errors: {
+      type: '仅支持 PDF 文件', size: '文件超过 50MB 限制', queueFull: '队列已满，请稍后重试',
+      tooLarge: '文件过大', failed: '解析失败', network: '请求失败',
+    },
   }
 }

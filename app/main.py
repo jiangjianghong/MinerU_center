@@ -17,7 +17,7 @@ from .services.queue_manager import QueueManager
 from .services.instance_pool import InstancePool
 from .services.scheduler import Scheduler
 from .services import database
-from .api import tasks_router, instances_router, config_router, stats_router
+from .api import tasks_router, instances_router, config_router, stats_router, debug_router
 from .utils.time import to_utc_iso
 from .utils.request_source import get_client_ip
 
@@ -153,6 +153,7 @@ app.include_router(tasks_router)
 app.include_router(instances_router)
 app.include_router(config_router)
 app.include_router(stats_router)
+app.include_router(debug_router)
 
 
 @app.post("/file_parse")

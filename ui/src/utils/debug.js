@@ -56,9 +56,9 @@ export function buildDebugForm(file, options = {}) {
   const fd = new FormData()
   fd.append('file', file)
   const merged = {
-    backend: 'auto', lang_list: 'ch', parse_method: 'auto',
-    formula_enable: 'true', table_enable: 'true', priority: '5',
-    start_page_id: '0', end_page_id: '99999', ...options,
+    backend: 'vllm-async-engine', lang_list: 'ch', parse_method: 'auto',
+    return_md: 'true', return_middle_json: 'true', return_images: 'true', return_model_output: 'false',
+    priority: '5', start_page_id: '0', end_page_id: '99999', ...options,
   }
   Object.entries(merged).forEach(([k, v]) => fd.append(k, String(v)))
   return fd

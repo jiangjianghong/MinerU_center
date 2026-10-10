@@ -163,9 +163,10 @@ export default {
     selected: '已选择',
     clear: '清除',
     options: {
-      title: '解析参数', backend: '后端', lang: '语言', parseMethod: '解析方式',
-      formula: '公式解析', table: '表格解析', priority: '优先级',
-      startPage: '起始页', endPage: '结束页',
+      title: '解析参数', backend: '后端', customBackend: '自定义后端', lang: '语言', parseMethod: '解析方式',
+      returnMd: '返回 Markdown', returnMiddleJson: '返回中间结构(middle_json)',
+      returnImages: '返回图片', returnModelOutput: '返回模型原始输出',
+      priority: '优先级', startPage: '起始页', endPage: '结束页', allPages: '留空=全部页',
     },
     submit: '开始解析',
     submitting: '上传中…',

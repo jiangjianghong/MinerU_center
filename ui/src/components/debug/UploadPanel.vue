@@ -22,7 +22,7 @@
       <label class="opt-row"><span>{{ t('debug.options.backend') }}</span>
         <select v-model="opts.backend">
           <option value="auto">auto</option><option value="pipeline">pipeline</option>
-          <option value="vllm-engine">vllm-engine</option><option value="vllm-async-engine">vllm-async-engine</option>
+          <option value="vlm-engine">vlm-engine</option><option value="vllm-async-engine">vllm-async-engine</option>
         </select>
       </label>
       <label class="opt-row"><span>{{ t('debug.options.lang') }}</span><input v-model="opts.lang_list" type="text" /></label>

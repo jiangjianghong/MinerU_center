@@ -56,7 +56,7 @@ test('edit restores custom values, including the literal custom, and sends their
 })
 
 test('all presets submit as-is and opening another instance clears custom text', async () => {
-  for (const backend of ['pipeline', 'vllm-async-engine', 'vllm-engine']) {
+  for (const backend of ['pipeline', 'vllm-async-engine', 'vlm-engine']) {
     const f = form()
     Object.assign(f.newInstance, { name: 'node', url: 'http://mineru', backend, customBackend: 'ignored' })
     await f.addInstance()

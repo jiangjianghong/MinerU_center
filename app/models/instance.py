@@ -17,7 +17,7 @@ class BackendType(str, Enum):
     """MinerU backend types"""
     PIPELINE = "pipeline"
     VLLM_ASYNC_ENGINE = "vllm-async-engine"
-    VLLM_ENGINE = "vllm-engine"
+    VLM_ENGINE = "vlm-engine"
 
 
 BackendName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]

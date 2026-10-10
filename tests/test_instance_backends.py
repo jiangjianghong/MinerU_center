@@ -23,7 +23,7 @@ def instance_api(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backend", [
-    "pipeline", "vllm-async-engine", "vllm-engine", "My Custom/后端:v2",
+    "pipeline", "vllm-async-engine", "vlm-engine", "My Custom/后端:v2",
 ])
 async def test_backend_create_update_persist_and_reload(instance_api, backend):
     app, pool = instance_api

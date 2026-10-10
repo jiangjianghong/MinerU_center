@@ -267,7 +267,7 @@ const { t } = useI18n()
 const backendPresets = [
   { value: 'pipeline', label: 'Pipeline', description: 'pipeline' },
   { value: 'vllm-async-engine', label: 'vLLM Async', description: 'vllm-async-engine' },
-  { value: 'vllm-engine', label: 'vLLM Engine', description: 'vllm-engine' }
+  { value: 'vlm-engine', label: 'vLM Engine', description: 'vlm-engine' }
 ]
 const backendOptions = [...backendPresets, { value: 'custom' }]
 

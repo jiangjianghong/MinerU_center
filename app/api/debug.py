@@ -19,6 +19,9 @@ router = APIRouter(prefix="/api/debug", tags=["debug"])
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 _TERMINAL = ("completed", "failed", "timeout", "cancelled")
+# Keep strong references to in-flight capture tasks so they are not garbage
+# collected mid-execution (asyncio only holds a weak reference).
+_capture_tasks: set = set()
 
 
 @router.post("/tasks")
@@ -78,7 +81,9 @@ async def create_debug_task(
 
     debug_store.put(task.id, TaskStatus.PENDING.value)
     sched.pre_register_task_future(task.id)
-    asyncio.create_task(_capture_result(sched, task.id))
+    capture = asyncio.create_task(_capture_result(sched, task.id))
+    _capture_tasks.add(capture)
+    capture.add_done_callback(_capture_tasks.discard)
     position = queue.enqueue(task)
 
     return {"task_id": task.id, "status": TaskStatus.PENDING.value, "position": position}

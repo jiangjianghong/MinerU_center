@@ -96,10 +96,12 @@ async function onSubmit({ file: f, options }) {
 
 function poll() {
   stopPoll()
+  const id = currentTaskId
   pollTimer = setTimeout(async () => {
-    if (!currentTaskId) return
+    if (!currentTaskId || id !== currentTaskId) return
     try {
-      const { data } = await debugApi.get(currentTaskId)
+      const { data } = await debugApi.get(id)
+      if (id !== currentTaskId) return
       status.value = data.status
       position.value = data.position ?? null
       if (data.status === 'completed') { rawResult.value = data.result; pickDefaultTab(); return }
@@ -108,6 +110,7 @@ function poll() {
       }
       poll()
     } catch (e) {
+      if (id !== currentTaskId) return
       status.value = 'failed'; error.value = t('debug.errors.network')
     }
   }, 1500)

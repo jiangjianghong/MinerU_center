@@ -101,7 +101,12 @@ function setFile(f) {
   localError.value = ''
   if (!f) return
   const v = validateFile(f)
-  if (!v.ok) { localError.value = v.reason === 'size' ? t('debug.errors.size') : t('debug.errors.type'); return }
+  if (!v.ok) {
+    localError.value = v.reason === 'size' ? t('debug.errors.size') : t('debug.errors.type')
+    file.value = null
+    if (input.value) input.value.value = ''
+    return
+  }
   file.value = f
 }
 function clear() { file.value = null; if (input.value) input.value.value = '' }

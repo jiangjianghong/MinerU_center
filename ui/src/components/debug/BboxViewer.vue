@@ -23,7 +23,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import * as pdfjsLib from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { collectBlocks, scaleBbox } from '../../utils/debug.js'
@@ -48,6 +48,7 @@ const canvasW = ref(0)
 const canvasH = ref(0)
 let pdfDoc = null
 let renderToken = 0
+let renderTask = null
 
 const blocks = computed(() => (props.middleJson ? collectBlocks(props.middleJson) : []))
 const hasData = computed(() => !!props.file && blocks.value.length > 0)
@@ -62,6 +63,7 @@ function boxStyle(b) {
 async function loadPdf() {
   if (!props.file) return
   const buf = await props.file.arrayBuffer()
+  await destroyPdf()
   pdfDoc = await pdfjsLib.getDocument({ data: buf }).promise
   numPages.value = pdfDoc.numPages
   page.value = 1
@@ -71,6 +73,7 @@ async function loadPdf() {
 async function renderPage() {
   if (!pdfDoc || !canvasEl.value) return
   const token = ++renderToken
+  if (renderTask) { try { renderTask.cancel() } catch (e) { /* ignore */ } renderTask = null }
   const pdfPage = await pdfDoc.getPage(page.value)
   const viewport = pdfPage.getViewport({ scale: 1.5 })
   if (token !== renderToken) return
@@ -80,12 +83,29 @@ async function renderPage() {
   canvas.height = viewport.height
   canvasW.value = viewport.width
   canvasH.value = viewport.height
-  await pdfPage.render({ canvasContext: ctx, viewport }).promise
+  renderTask = pdfPage.render({ canvasContext: ctx, viewport })
+  try {
+    await renderTask.promise
+  } catch (e) {
+    /* render cancelled by a newer page/document */
+  } finally {
+    if (token === renderToken) renderTask = null
+  }
+}
+
+async function destroyPdf() {
+  if (renderTask) { try { renderTask.cancel() } catch (e) { /* ignore */ } renderTask = null }
+  if (pdfDoc) {
+    const doc = pdfDoc
+    pdfDoc = null
+    try { await doc.destroy() } catch (e) { /* ignore */ }
+  }
 }
 
 watch(() => props.file, loadPdf)
 watch(page, renderPage)
 onMounted(loadPdf)
+onUnmounted(destroyPdf)
 </script>
 
 <style scoped>

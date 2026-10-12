@@ -8,6 +8,7 @@ from ..services import database
 from ..models.config import CenterConfig
 from ..utils.time import to_utc_iso
 from ..utils.request_source import get_client_ip
+from ..utils.envelope import build_envelope
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
@@ -27,7 +28,7 @@ def get_config() -> CenterConfig:
     return config
 
 
-@router.post("", response_model=TaskResponse)
+@router.post("")
 async def create_task(
     request: Request,
     task_create: TaskCreate,
@@ -66,25 +67,18 @@ async def create_task(
     # Add to queue
     position = queue.enqueue(task)
 
+    base = str(request.base_url)
+
     if task_create.async_mode:
         # Async mode: return immediately
-        return TaskResponse(
-            task_id=task.id,
-            status=task.status,
-            position=position
-        )
-    else:
-        # Sync mode: wait for completion
-        completed_task = await sched.wait_for_task(task.id)
-        if completed_task:
-            return TaskResponse(
-                task_id=completed_task.id,
-                status=completed_task.status,
-                result=completed_task.result,
-                error=completed_task.error
-            )
-        else:
-            raise HTTPException(status_code=500, detail="Task execution failed")
+        return build_envelope(task, base, include_results=False)
+
+    # Sync mode: wait for completion
+    completed_task = await sched.wait_for_task(task.id)
+    if completed_task is None:
+        raise HTTPException(status_code=500, detail="Task execution failed")
+    include = completed_task.status == TaskStatus.COMPLETED
+    return build_envelope(completed_task, base, include_results=include)
 
 
 @router.get("/failed/list")

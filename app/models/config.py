@@ -1,4 +1,13 @@
+from enum import Enum
+
 from pydantic import BaseModel, Field
+
+
+class ScheduleStrategy(str, Enum):
+    """任务分发策略"""
+    LEAST_LOADED = "least_loaded"   # 负载优先（占用率最低）
+    FILL_FIRST = "fill_first"       # 填满优先（高优先级先填满）
+    ROUND_ROBIN = "round_robin"     # 轮询（按优先级降序成环）
 
 
 class CenterConfig(BaseModel):
@@ -18,6 +27,10 @@ class CenterConfig(BaseModel):
     health_check_interval: int = Field(default=30, ge=5, description="Health check interval in seconds")
     instance_timeout: int = Field(default=10, ge=1, description="Instance request timeout in seconds")
 
+    # Scheduling
+    schedule_strategy: str = Field(default=ScheduleStrategy.LEAST_LOADED.value,
+                                   description="Task dispatch strategy")
+
 
 class ConfigUpdate(BaseModel):
     task_timeout: int | None = None
@@ -28,3 +41,4 @@ class ConfigUpdate(BaseModel):
     retry_delay: int | None = None
     health_check_interval: int | None = None
     instance_timeout: int | None = None
+    schedule_strategy: str | None = None

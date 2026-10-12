@@ -19,7 +19,7 @@ from .services.scheduler import Scheduler
 from .services import database
 from .api import tasks_router, instances_router, config_router, stats_router, debug_router
 from .utils.time import to_utc_iso
-from .utils.envelope import build_envelope, envelope_status
+from .utils.envelope import assemble_envelope, build_envelope, envelope_status
 from .utils.request_source import get_client_ip
 
 # Setup logging
@@ -163,32 +163,29 @@ app.include_router(debug_router)
 
 def _row_envelope(row: dict, base: str, include_results: bool) -> dict:
     """从 DB 行构造信封。"""
-    base = base.rstrip("/")
     raw = row.get("result") or {}
     results = raw.get("results", {}) if include_results else {}
     file_names = list(raw.get("results", {}).keys())
     if not file_names and row.get("file_name"):
         file_names = [os.path.splitext(row["file_name"])[0]]
-    # DB 存的是 TaskStatus 值（如 running）；对已是信封态或未知值做容错，避免 500。
-    db_status = row["status"]
     try:
-        status = envelope_status(db_status)
+        status = envelope_status(row["status"])
     except ValueError:
-        status = db_status if db_status in {"pending", "processing", "completed", "failed"} else "pending"
-    return {
-        "task_id": row["id"],
-        "status": status,
-        "backend": raw.get("backend"),
-        "file_names": file_names,
-        "created_at": row.get("created_at"),
-        "started_at": row.get("started_at"),
-        "completed_at": row.get("completed_at"),
-        "error": row.get("error"),
-        "status_url": f"{base}/tasks/{row['id']}",
-        "result_url": f"{base}/tasks/{row['id']}/result",
-        "version": raw.get("version"),
-        "results": results,
-    }
+        # row["status"] 已是 wire-level 状态（如 "processing"），不是 TaskStatus 值
+        status = row["status"] if row["status"] == "processing" else "pending"
+    return assemble_envelope(
+        task_id=row["id"],
+        status=status,
+        backend=raw.get("backend"),
+        version=raw.get("version"),
+        file_names=file_names,
+        created_at=row.get("created_at"),
+        started_at=row.get("started_at"),
+        completed_at=row.get("completed_at"),
+        error=row.get("error"),
+        results=results,
+        base=base,
+    )
 
 
 async def _resolve_envelope(task_id: str, base: str, include_results: bool) -> dict | None:

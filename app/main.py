@@ -88,7 +88,11 @@ async def load_persisted_data():
     for inst_data in instances:
         instance = instance_pool.add_instance(
             inst_data["url"], inst_data["name"],
-            backend=inst_data.get("backend", "pipeline")
+            backend=inst_data.get("backend", "pipeline"),
+            protocol=inst_data.get("protocol", "file_parse"),
+            api_key=inst_data.get("api_key"),
+            model=inst_data.get("model"),
+            poll_interval=inst_data.get("poll_interval", 3),
         )
         # Override the auto-generated ID with the persisted one
         instance_pool._instances.pop(instance.id)

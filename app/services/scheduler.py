@@ -173,7 +173,8 @@ class Scheduler:
                 task.id,
                 TaskStatus.COMPLETED.value,
                 completed_at=to_utc_iso(task.completed_at),
-                duration=duration
+                duration=duration,
+                result=result,
             )
         except Exception as e:
             logger.error(f"Failed to update task status in database: {e}")

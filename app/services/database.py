@@ -46,6 +46,18 @@ async def init_database() -> None:
         except Exception:
             pass  # Column already exists
 
+        # Migrate: add protocol-related columns if missing
+        for ddl in (
+            "ALTER TABLE instances ADD COLUMN protocol TEXT DEFAULT 'file_parse'",
+            "ALTER TABLE instances ADD COLUMN api_key TEXT",
+            "ALTER TABLE instances ADD COLUMN model TEXT",
+            "ALTER TABLE instances ADD COLUMN poll_interval INTEGER DEFAULT 3",
+        ):
+            try:
+                await db.execute(ddl)
+            except Exception:
+                pass  # Column already exists
+
         # Tasks table - stores task history
         await db.execute("""
             CREATE TABLE IF NOT EXISTS tasks (
@@ -134,6 +146,10 @@ async def load_instances() -> list[dict[str, Any]]:
                         "total_tasks": row["total_tasks"],
                         "failed_tasks": row["failed_tasks"],
                         "backend": row["backend"] if "backend" in row.keys() else "pipeline",
+                        "protocol": row["protocol"] if "protocol" in row.keys() and row["protocol"] else "file_parse",
+                        "api_key": row["api_key"] if "api_key" in row.keys() else None,
+                        "model": row["model"] if "model" in row.keys() else None,
+                        "poll_interval": row["poll_interval"] if "poll_interval" in row.keys() and row["poll_interval"] is not None else 3,
                     })
     except Exception:
         pass
@@ -143,17 +159,20 @@ async def load_instances() -> list[dict[str, Any]]:
 
 async def save_instance(instance_id: str, name: str, url: str, enabled: bool = True,
                         total_tasks: int = 0, failed_tasks: int = 0,
-                        backend: str = "pipeline") -> None:
+                        backend: str = "pipeline", protocol: str = "file_parse",
+                        api_key: str | None = None, model: str | None = None,
+                        poll_interval: int = 3) -> None:
     """Save or update an instance in database."""
     from datetime import datetime
 
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("""
             INSERT OR REPLACE INTO instances
-            (id, name, url, enabled, total_tasks, failed_tasks, created_at, backend)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            (id, name, url, enabled, total_tasks, failed_tasks, created_at,
+             backend, protocol, api_key, model, poll_interval)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (instance_id, name, url, int(enabled), total_tasks, failed_tasks,
-                        to_utc_iso(utc_now()), backend))
+              to_utc_iso(utc_now()), backend, protocol, api_key, model, poll_interval))
         await db.commit()
 
 
@@ -175,7 +194,9 @@ async def update_instance_enabled(instance_id: str, enabled: bool) -> None:
 
 
 async def update_instance_config(instance_id: str, name: str | None = None,
-                                  url: str | None = None, backend: str | None = None) -> None:
+                                  url: str | None = None, backend: str | None = None,
+                                  protocol: str | None = None, api_key: str | None = None,
+                                  model: str | None = None, poll_interval: int | None = None) -> None:
     """Update instance configuration (name, url, backend)."""
     updates = []
     params = []
@@ -188,6 +209,14 @@ async def update_instance_config(instance_id: str, name: str | None = None,
     if backend is not None:
         updates.append("backend = ?")
         params.append(backend)
+    if protocol is not None:
+        updates.append("protocol = ?"); params.append(protocol)
+    if api_key is not None:
+        updates.append("api_key = ?"); params.append(api_key)
+    if model is not None:
+        updates.append("model = ?"); params.append(model)
+    if poll_interval is not None:
+        updates.append("poll_interval = ?"); params.append(poll_interval)
 
     if not updates:
         return

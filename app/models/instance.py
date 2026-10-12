@@ -20,6 +20,12 @@ class BackendType(str, Enum):
     VLM_ENGINE = "vlm-engine"
 
 
+class ProtocolType(str, Enum):
+    """上游调用协议"""
+    FILE_PARSE = "file_parse"        # 同步 /file_parse
+    ASYNC_GATEWAY = "async_gateway"  # 异步网关：提交→轮询→取结果
+
+
 BackendName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
@@ -34,6 +40,10 @@ class MinerUInstance(BaseModel):
     last_heartbeat: datetime | None = None
     enabled: bool = True
     backend: BackendName = BackendType.PIPELINE.value
+    protocol: str = ProtocolType.FILE_PARSE.value
+    api_key: str | None = None
+    model: str | None = None
+    poll_interval: int = Field(default=3, ge=1, le=60)
 
     class Config:
         use_enum_values = True
@@ -44,12 +54,20 @@ class InstanceCreate(BaseModel):
     name: str
     url: str
     backend: BackendName = BackendType.PIPELINE.value
+    protocol: str = ProtocolType.FILE_PARSE.value
+    api_key: str | None = None
+    model: str | None = None
+    poll_interval: int = Field(default=3, ge=1, le=60)
 
 
 class InstanceUpdate(BaseModel):
     name: str | None = None
     url: str | None = None
     backend: BackendName | None = None
+    protocol: str | None = None
+    api_key: str | None = None
+    model: str | None = None
+    poll_interval: int | None = Field(default=None, ge=1, le=60)
 
 
 class InstanceResponse(BaseModel):
@@ -63,3 +81,7 @@ class InstanceResponse(BaseModel):
     last_heartbeat: datetime | None
     enabled: bool
     backend: str
+    protocol: str
+    api_key: str | None
+    model: str | None
+    poll_interval: int

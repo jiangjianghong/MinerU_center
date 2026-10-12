@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from ..models.task import Task, TaskStatus
 from ..models.instance import InstanceStatus
-from .mineru_client import MinerUClient
+from .upstream import get_protocol
 from . import database
 from ..utils.time import to_utc_iso, utc_now
 
@@ -136,11 +136,11 @@ class Scheduler:
             await self._handle_task_failure(task, "Instance not found")
             return
 
-        client = MinerUClient(instance.url, self.config.task_timeout)
+        protocol = get_protocol(instance.protocol)
 
         try:
             result = await asyncio.wait_for(
-                client.submit_task(task.payload, instance.backend),
+                protocol.execute(instance, task.payload, timeout=self.config.task_timeout),
                 timeout=self.config.task_timeout
             )
             await self._handle_task_success(task, result)
@@ -173,7 +173,8 @@ class Scheduler:
                 task.id,
                 TaskStatus.COMPLETED.value,
                 completed_at=to_utc_iso(task.completed_at),
-                duration=duration
+                duration=duration,
+                result=result,
             )
         except Exception as e:
             logger.error(f"Failed to update task status in database: {e}")

@@ -141,6 +141,25 @@ npm run dev
 | POST | `/api/instances/{id}/enable` | 启用实例 |
 | POST | `/api/instances/{id}/disable` | 禁用实例 |
 
+实例请求体除 `name`/`url` 外，支持上游协议相关字段 `protocol`/`api_key`/`model`/`poll_interval`（详见下文「上游调用协议」）。
+
+### 上游调用协议（实例级）
+
+实例新增 `protocol` 字段：
+- `file_parse`（默认）：同步调用上游 `/file_parse`。
+- `async_gateway`：异步网关（提交→轮询→取结果），适配第三方网关（如 token.ai-hf.cn）。
+  需同时配置 `api_key`（Bearer Token）、`model`（如 `Mineru-3.4.5-SS`）、`poll_interval`（轮询间隔秒，默认 3）。
+
+下游调用方式不变：
+- 同步请求（`async=false`）阻塞返回统一信封（含 `results`）。
+- 异步请求（`async=true`）立即返回 `task_id` 与 `status_url`/`result_url`，
+  通过 `GET /tasks/{task_id}` 查状态、`GET /tasks/{task_id}/result` 取结果。
+
+统一响应信封字段：`task_id`、`status`（pending/processing/completed/failed）、`backend`、`version`、
+`file_names`、`created_at`/`started_at`/`completed_at`、`error`、`status_url`、`result_url`、`results`。
+
+注意：`async_gateway` 下整个「排队+解析」受 `task_timeout` 约束，通常需调大该配置。
+
 ### 配置接口
 
 | 方法 | 路径 | 说明 |

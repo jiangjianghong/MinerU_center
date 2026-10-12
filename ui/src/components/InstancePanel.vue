@@ -156,6 +156,24 @@
                   :placeholder="t('instances.backendCustomPlaceholder')"
                 />
               </div>
+              <div class="form-group">
+                <label class="form-label">{{ t('instances.protocol') }}</label>
+                <select v-model="newInstance.protocol" class="clay-input">
+                  <option value="file_parse">{{ t('instances.protocolFileParse') }}</option>
+                  <option value="async_gateway">{{ t('instances.protocolAsyncGateway') }}</option>
+                </select>
+                <template v-if="newInstance.protocol === 'async_gateway'">
+                  <label class="form-label">{{ t('instances.apiKey') }}</label>
+                  <input v-model="newInstance.apiKey" type="password" class="clay-input"
+                         :placeholder="t('instances.apiKeyPlaceholder')" />
+                  <label class="form-label">{{ t('instances.model') }}</label>
+                  <input v-model="newInstance.model" class="clay-input"
+                         :placeholder="t('instances.modelPlaceholder')" />
+                  <label class="form-label">{{ t('instances.pollInterval') }}</label>
+                  <input v-model.number="newInstance.pollInterval" type="number" min="1" max="60"
+                         class="clay-input" />
+                </template>
+              </div>
             </div>
 
             <!-- Modal Footer -->
@@ -235,6 +253,24 @@
                   :placeholder="t('instances.backendCustomPlaceholder')"
                 />
               </div>
+              <div class="form-group">
+                <label class="form-label">{{ t('instances.protocol') }}</label>
+                <select v-model="editInstance.protocol" class="clay-input">
+                  <option value="file_parse">{{ t('instances.protocolFileParse') }}</option>
+                  <option value="async_gateway">{{ t('instances.protocolAsyncGateway') }}</option>
+                </select>
+                <template v-if="editInstance.protocol === 'async_gateway'">
+                  <label class="form-label">{{ t('instances.apiKey') }}</label>
+                  <input v-model="editInstance.apiKey" type="password" class="clay-input"
+                         :placeholder="t('instances.apiKeyPlaceholder')" />
+                  <label class="form-label">{{ t('instances.model') }}</label>
+                  <input v-model="editInstance.model" class="clay-input"
+                         :placeholder="t('instances.modelPlaceholder')" />
+                  <label class="form-label">{{ t('instances.pollInterval') }}</label>
+                  <input v-model.number="editInstance.pollInterval" type="number" min="1" max="60"
+                         class="clay-input" />
+                </template>
+              </div>
             </div>
 
             <!-- Modal Footer -->
@@ -275,11 +311,23 @@ function resolveBackend(form) {
   return (form.backend === 'custom' ? form.customBackend : form.backend).trim()
 }
 
+function protocolExtra(form) {
+  const extra = { protocol: form.protocol }
+  if (form.protocol === 'async_gateway') {
+    extra.api_key = form.apiKey.trim()
+    extra.model = form.model.trim()
+    extra.poll_interval = Number(form.pollInterval) || 3
+  }
+  return extra
+}
+
 const showAddDialog = ref(false)
-const newInstance = reactive({ name: '', url: '', backend: 'pipeline', customBackend: '' })
+const newInstance = reactive({ name: '', url: '', backend: 'pipeline', customBackend: '',
+  protocol: 'file_parse', apiKey: '', model: '', pollInterval: 3 })
 
 const showEditDialog = ref(false)
-const editInstance = reactive({ id: '', name: '', url: '', backend: 'pipeline', customBackend: '', hasRunningTask: false })
+const editInstance = reactive({ id: '', name: '', url: '', backend: 'pipeline', customBackend: '',
+  hasRunningTask: false, protocol: 'file_parse', apiKey: '', model: '', pollInterval: 3 })
 
 function openEditDialog(instance) {
   editInstance.id = instance.id
@@ -290,6 +338,10 @@ function openEditDialog(instance) {
   editInstance.backend = isPreset ? backend : 'custom'
   editInstance.customBackend = isPreset ? '' : backend
   editInstance.hasRunningTask = !!instance.current_task_id
+  editInstance.protocol = instance.protocol || 'file_parse'
+  editInstance.apiKey = instance.api_key || ''
+  editInstance.model = instance.model || ''
+  editInstance.pollInterval = instance.poll_interval || 3
   showEditDialog.value = true
 }
 
@@ -307,6 +359,7 @@ async function saveEditInstance() {
     name: editInstance.name,
     backend
   }
+  Object.assign(data, protocolExtra(editInstance))
   // Only include URL if no running task
   if (!editInstance.hasRunningTask) {
     data.url = editInstance.url
@@ -330,7 +383,7 @@ async function addInstance() {
     ElMessage.warning(t('instances.backendRequired'))
     return
   }
-  const success = await store.addInstance(newInstance.name, newInstance.url, backend)
+  const success = await store.addInstance(newInstance.name, newInstance.url, backend, protocolExtra(newInstance))
   if (success) {
     ElMessage.success(t('instances.addSuccess'))
     showAddDialog.value = false
@@ -338,6 +391,10 @@ async function addInstance() {
     newInstance.url = ''
     newInstance.backend = 'pipeline'
     newInstance.customBackend = ''
+    newInstance.protocol = 'file_parse'
+    newInstance.apiKey = ''
+    newInstance.model = ''
+    newInstance.pollInterval = 3
   } else {
     ElMessage.error(t('instances.addFailed'))
   }

@@ -113,9 +113,9 @@ export const useMainStore = defineStore('main', () => {
     }
   }
 
-  async function addInstance(name, url, backend = 'pipeline') {
+  async function addInstance(name, url, backend = 'pipeline', extra = {}) {
     try {
-      await instancesApi.add(name, url, backend)
+      await instancesApi.add(name, url, backend, extra)
       await fetchInstances()
       return true
     } catch (error) {

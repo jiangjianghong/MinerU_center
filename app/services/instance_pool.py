@@ -27,9 +27,14 @@ class InstancePool:
             except Exception:
                 pass
 
-    def add_instance(self, url: str, name: str, backend: str = "pipeline") -> MinerUInstance:
+    def add_instance(self, url: str, name: str, backend: str = "pipeline",
+                     protocol: str = "file_parse", api_key: str | None = None,
+                     model: str | None = None, poll_interval: int = 3) -> MinerUInstance:
         """Add a new instance to the pool."""
-        instance = MinerUInstance(name=name, url=url.rstrip("/"), backend=backend)
+        instance = MinerUInstance(
+            name=name, url=url.rstrip("/"), backend=backend,
+            protocol=protocol, api_key=api_key, model=model, poll_interval=poll_interval,
+        )
         with self._lock:
             self._instances[instance.id] = instance
             self._notify_change()
@@ -45,7 +50,9 @@ class InstancePool:
             return False
 
     def update_instance(self, instance_id: str, name: str | None = None,
-                        url: str | None = None, backend: str | None = None) -> MinerUInstance | None:
+                        url: str | None = None, backend: str | None = None,
+                        protocol: str | None = None, api_key: str | None = None,
+                        model: str | None = None, poll_interval: int | None = None) -> MinerUInstance | None:
         """Update instance configuration."""
         with self._lock:
             if instance_id not in self._instances:
@@ -57,6 +64,14 @@ class InstancePool:
                 instance.url = url.rstrip("/")
             if backend is not None:
                 instance.backend = backend
+            if protocol is not None:
+                instance.protocol = protocol
+            if api_key is not None:
+                instance.api_key = api_key
+            if model is not None:
+                instance.model = model
+            if poll_interval is not None:
+                instance.poll_interval = poll_interval
             self._notify_change()
             return instance
 
@@ -140,6 +155,13 @@ class InstancePool:
 
         for instance in instances:
             if not instance.enabled:
+                continue
+
+            # 异步网关无健康端点且需鉴权，enabled 即视为可用
+            if instance.protocol == "async_gateway":
+                self.update_heartbeat(instance.id)
+                if instance.status in (InstanceStatus.OFFLINE, InstanceStatus.ERROR):
+                    self.set_status(instance.id, InstanceStatus.IDLE)
                 continue
 
             try:

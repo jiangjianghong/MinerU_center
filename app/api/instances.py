@@ -8,6 +8,17 @@ from ..services import database
 router = APIRouter(prefix="/api/instances", tags=["instances"])
 
 
+def _to_response(inst) -> InstanceResponse:
+    return InstanceResponse(
+        id=inst.id, name=inst.name, url=inst.url, status=inst.status,
+        current_task_id=inst.current_task_id, total_tasks=inst.total_tasks,
+        failed_tasks=inst.failed_tasks, last_heartbeat=inst.last_heartbeat,
+        enabled=inst.enabled, backend=str(inst.backend),
+        protocol=inst.protocol, api_key=inst.api_key, model=inst.model,
+        poll_interval=inst.poll_interval,
+    )
+
+
 def get_instance_pool() -> InstancePool:
     from ..main import instance_pool
     return instance_pool
@@ -19,21 +30,7 @@ async def list_instances(
 ):
     """Get all instances."""
     instances = pool.get_all()
-    return [
-        InstanceResponse(
-            id=inst.id,
-            name=inst.name,
-            url=inst.url,
-            status=inst.status,
-            current_task_id=inst.current_task_id,
-            total_tasks=inst.total_tasks,
-            failed_tasks=inst.failed_tasks,
-            last_heartbeat=inst.last_heartbeat,
-            enabled=inst.enabled,
-            backend=str(inst.backend)
-        )
-        for inst in instances
-    ]
+    return [_to_response(inst) for inst in instances]
 
 
 @router.post("", response_model=InstanceResponse)
@@ -45,7 +42,11 @@ async def add_instance(
     instance = pool.add_instance(
         url=instance_create.url,
         name=instance_create.name,
-        backend=instance_create.backend
+        backend=instance_create.backend,
+        protocol=instance_create.protocol,
+        api_key=instance_create.api_key,
+        model=instance_create.model,
+        poll_interval=instance_create.poll_interval,
     )
 
     # Persist to SQLite
@@ -56,21 +57,14 @@ async def add_instance(
         enabled=instance.enabled,
         total_tasks=instance.total_tasks,
         failed_tasks=instance.failed_tasks,
-        backend=str(instance.backend)
+        backend=str(instance.backend),
+        protocol=instance.protocol,
+        api_key=instance.api_key,
+        model=instance.model,
+        poll_interval=instance.poll_interval,
     )
 
-    return InstanceResponse(
-        id=instance.id,
-        name=instance.name,
-        url=instance.url,
-        status=instance.status,
-        current_task_id=instance.current_task_id,
-        total_tasks=instance.total_tasks,
-        failed_tasks=instance.failed_tasks,
-        last_heartbeat=instance.last_heartbeat,
-        enabled=instance.enabled,
-        backend=str(instance.backend)
-    )
+    return _to_response(instance)
 
 
 @router.delete("/{instance_id}")
@@ -119,7 +113,11 @@ async def update_instance(
         instance_id,
         name=instance_update.name,
         url=instance_update.url,
-        backend=instance_update.backend
+        backend=instance_update.backend,
+        protocol=instance_update.protocol,
+        api_key=instance_update.api_key,
+        model=instance_update.model,
+        poll_interval=instance_update.poll_interval,
     )
 
     if not updated:
@@ -130,21 +128,14 @@ async def update_instance(
         instance_id,
         name=instance_update.name,
         url=instance_update.url,
-        backend=instance_update.backend
+        backend=instance_update.backend,
+        protocol=instance_update.protocol,
+        api_key=instance_update.api_key,
+        model=instance_update.model,
+        poll_interval=instance_update.poll_interval,
     )
 
-    return InstanceResponse(
-        id=updated.id,
-        name=updated.name,
-        url=updated.url,
-        status=updated.status,
-        current_task_id=updated.current_task_id,
-        total_tasks=updated.total_tasks,
-        failed_tasks=updated.failed_tasks,
-        last_heartbeat=updated.last_heartbeat,
-        enabled=updated.enabled,
-        backend=str(updated.backend)
-    )
+    return _to_response(updated)
 
 
 @router.post("/{instance_id}/enable")

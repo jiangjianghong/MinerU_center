@@ -64,8 +64,13 @@ async def create_task(
         import logging
         logging.error(f"Failed to save task to database: {e}")
 
+    # Sync mode: pre-register the future before enqueue to avoid a race
+    # where the task completes before wait_for_task is called.
+    if not task_create.async_mode:
+        sched.pre_register_task_future(task.id)
+
     # Add to queue
-    position = queue.enqueue(task)
+    queue.enqueue(task)
 
     base = str(request.base_url)
 

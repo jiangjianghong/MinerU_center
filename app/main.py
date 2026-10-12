@@ -4,7 +4,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, UploadFile, File, Form
+from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,6 +19,7 @@ from .services.scheduler import Scheduler
 from .services import database
 from .api import tasks_router, instances_router, config_router, stats_router, debug_router
 from .utils.time import to_utc_iso
+from .utils.envelope import build_envelope, envelope_status
 from .utils.request_source import get_client_ip
 
 # Setup logging
@@ -160,6 +161,46 @@ app.include_router(stats_router)
 app.include_router(debug_router)
 
 
+def _row_envelope(row: dict, base: str, include_results: bool) -> dict:
+    """从 DB 行构造信封。"""
+    base = base.rstrip("/")
+    raw = row.get("result") or {}
+    results = raw.get("results", {}) if include_results else {}
+    file_names = list(raw.get("results", {}).keys())
+    if not file_names and row.get("file_name"):
+        file_names = [os.path.splitext(row["file_name"])[0]]
+    # DB 存的是 TaskStatus 值（如 running）；对已是信封态或未知值做容错，避免 500。
+    db_status = row["status"]
+    try:
+        status = envelope_status(db_status)
+    except ValueError:
+        status = db_status if db_status in {"pending", "processing", "completed", "failed"} else "pending"
+    return {
+        "task_id": row["id"],
+        "status": status,
+        "backend": raw.get("backend"),
+        "file_names": file_names,
+        "created_at": row.get("created_at"),
+        "started_at": row.get("started_at"),
+        "completed_at": row.get("completed_at"),
+        "error": row.get("error"),
+        "status_url": f"{base}/tasks/{row['id']}",
+        "result_url": f"{base}/tasks/{row['id']}/result",
+        "version": raw.get("version"),
+        "results": results,
+    }
+
+
+async def _resolve_envelope(task_id: str, base: str, include_results: bool) -> dict | None:
+    task = queue_manager.get(task_id) or scheduler.get_running_task(task_id)
+    if task:
+        return build_envelope(task, base, include_results=include_results)
+    row = await database.get_task(task_id)
+    if row:
+        return _row_envelope(row, base, include_results)
+    return None
+
+
 @app.post("/file_parse")
 async def mineru_compatible_file_parse(
     request: Request,
@@ -233,16 +274,36 @@ async def mineru_compatible_file_parse(
 
     queue_manager.enqueue(task)
 
-    if is_async:
-        return {"task_id": task.id}
+    base = str(request.base_url)
 
-    # Sync mode: wait for result
+    if is_async:
+        # 异步：立即返回 pending 信封，下游用 status_url/result_url 轮询
+        return build_envelope(task, base, include_results=False)
+
+    # 同步：等待结果并归一化为信封
     result_task = await scheduler.wait_for_task(task.id)
     if result_task is None:
-        return {"error": "Task not found"}
-    if result_task.status == TaskStatus.COMPLETED:
-        return result_task.result
-    return {"error": result_task.error or "Task failed", "status": result_task.status}
+        raise HTTPException(status_code=500, detail="Task execution failed")
+    include = result_task.status == TaskStatus.COMPLETED
+    return build_envelope(result_task, base, include_results=include)
+
+
+@app.get("/tasks/{task_id}")
+async def compat_task_status(request: Request, task_id: str):
+    """网关风格任务状态查询（不含 results 体）。"""
+    env = await _resolve_envelope(task_id, str(request.base_url), include_results=False)
+    if env is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return env
+
+
+@app.get("/tasks/{task_id}/result")
+async def compat_task_result(request: Request, task_id: str):
+    """网关风格任务结果查询（含 results 体）。"""
+    env = await _resolve_envelope(task_id, str(request.base_url), include_results=True)
+    if env is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return env
 
 
 # Health check endpoint

@@ -83,6 +83,11 @@ async def init_database() -> None:
         except Exception:
             pass
 
+        try:
+            await db.execute("ALTER TABLE tasks ADD COLUMN result TEXT")
+        except Exception:
+            pass
+
         # Create indexes for tasks table
         await db.execute("""
             CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status)
@@ -282,12 +287,15 @@ async def update_task_status(task_id: str, status: str, **kwargs) -> None:
     params = [status]
 
     allowed_fields = ['started_at', 'completed_at', 'instance_id', 'instance_name',
-                      'error', 'retry_count', 'duration', 'request_url']
+                      'error', 'retry_count', 'duration', 'request_url', 'result']
 
     for field in allowed_fields:
         if field in kwargs:
             updates.append(f"{field} = ?")
-            params.append(kwargs[field])
+            value = kwargs[field]
+            if field == 'result' and value is not None and not isinstance(value, str):
+                value = json.dumps(value)
+            params.append(value)
 
     params.append(task_id)
 
@@ -297,6 +305,26 @@ async def update_task_status(task_id: str, status: str, **kwargs) -> None:
             tuple(params)
         )
         await db.commit()
+
+
+async def get_task(task_id: str) -> dict[str, Any] | None:
+    """按 ID 取单个任务（含反序列化的 result）。"""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)) as cursor:
+            row = await cursor.fetchone()
+            if not row:
+                return None
+            keys = row.keys()
+            data = {k: row[k] for k in keys}
+            if "result" in keys and row["result"]:
+                try:
+                    data["result"] = json.loads(row["result"])
+                except (json.JSONDecodeError, TypeError):
+                    data["result"] = None
+            else:
+                data["result"] = None
+            return data
 
 
 async def get_tasks_by_status(status: str | None = None, page: int = 1,

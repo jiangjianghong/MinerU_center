@@ -44,6 +44,13 @@ class MinerUInstance(BaseModel):
     api_key: str | None = None
     model: str | None = None
     poll_interval: int = Field(default=3, ge=1, le=60)
+    max_concurrency: int = Field(default=1, ge=1, le=1000)
+    schedule_priority: int = Field(default=0, ge=0)
+    active_task_ids: set[str] = Field(default_factory=set)
+
+    @property
+    def active_task_count(self) -> int:
+        return len(self.active_task_ids)
 
     class Config:
         use_enum_values = True

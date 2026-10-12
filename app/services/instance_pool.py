@@ -4,6 +4,7 @@ import httpx
 
 from ..models.instance import MinerUInstance, InstanceStatus
 from ..utils.time import utc_now
+from .scheduling import select_instance
 
 
 class InstancePool:
@@ -14,6 +15,7 @@ class InstancePool:
         self._lock = threading.Lock()
         self._health_check_timeout = health_check_timeout
         self._on_change_callbacks: list[Callable] = []
+        self._rr_cursor = 0
 
     def add_change_callback(self, callback: Callable) -> None:
         """Add a callback to be called when pool changes."""
@@ -29,11 +31,13 @@ class InstancePool:
 
     def add_instance(self, url: str, name: str, backend: str = "pipeline",
                      protocol: str = "file_parse", api_key: str | None = None,
-                     model: str | None = None, poll_interval: int = 3) -> MinerUInstance:
+                     model: str | None = None, poll_interval: int = 3,
+                     max_concurrency: int = 1, schedule_priority: int = 0) -> MinerUInstance:
         """Add a new instance to the pool."""
         instance = MinerUInstance(
             name=name, url=url.rstrip("/"), backend=backend,
             protocol=protocol, api_key=api_key, model=model, poll_interval=poll_interval,
+            max_concurrency=max_concurrency, schedule_priority=schedule_priority,
         )
         with self._lock:
             self._instances[instance.id] = instance
@@ -52,7 +56,9 @@ class InstancePool:
     def update_instance(self, instance_id: str, name: str | None = None,
                         url: str | None = None, backend: str | None = None,
                         protocol: str | None = None, api_key: str | None = None,
-                        model: str | None = None, poll_interval: int | None = None) -> MinerUInstance | None:
+                        model: str | None = None, poll_interval: int | None = None,
+                        max_concurrency: int | None = None,
+                        schedule_priority: int | None = None) -> MinerUInstance | None:
         """Update instance configuration."""
         with self._lock:
             if instance_id not in self._instances:
@@ -72,6 +78,10 @@ class InstancePool:
                 instance.model = model
             if poll_interval is not None:
                 instance.poll_interval = poll_interval
+            if max_concurrency is not None:
+                instance.max_concurrency = max_concurrency
+            if schedule_priority is not None:
+                instance.schedule_priority = schedule_priority
             self._notify_change()
             return instance
 
@@ -94,6 +104,43 @@ class InstancePool:
             if instance_id in self._instances:
                 self._instances[instance_id].status = status
                 self._notify_change()
+
+    def get_available_instance(self, strategy: str = "least_loaded") -> MinerUInstance | None:
+        """Select an enabled, healthy instance with remaining capacity."""
+        with self._lock:
+            candidates = [
+                inst for inst in self._instances.values()
+                if inst.enabled and inst.status in (InstanceStatus.IDLE, InstanceStatus.BUSY)
+                and inst.active_task_count < inst.max_concurrency
+            ]
+            selected, self._rr_cursor = select_instance(candidates, strategy, self._rr_cursor)
+            return selected
+
+    def assign_task(self, instance_id: str, task_id: str) -> None:
+        """Reserve a slot before starting an upstream request."""
+        with self._lock:
+            inst = self._instances.get(instance_id)
+            if inst is None or task_id in inst.active_task_ids:
+                return
+            inst.active_task_ids = inst.active_task_ids | {task_id}
+            inst.current_task_id = task_id  # Compatibility for existing consumers.
+            inst.status = InstanceStatus.BUSY
+            inst.total_tasks += 1
+            self._notify_change()
+
+    def release_task(self, instance_id: str, task_id: str) -> None:
+        """Release only this task's slot, preserving node availability."""
+        with self._lock:
+            inst = self._instances.get(instance_id)
+            if inst is None:
+                return
+            inst.active_task_ids = inst.active_task_ids - {task_id}
+            inst.current_task_id = min(inst.active_task_ids, default=None)
+            if not inst.enabled:
+                inst.status = InstanceStatus.DISABLED
+            elif inst.status in (InstanceStatus.IDLE, InstanceStatus.BUSY):
+                inst.status = InstanceStatus.BUSY if inst.active_task_ids else InstanceStatus.IDLE
+            self._notify_change()
 
     def set_current_task(self, instance_id: str, task_id: str | None) -> None:
         """Set current task for instance."""
@@ -125,6 +172,10 @@ class InstancePool:
         with self._lock:
             if instance_id in self._instances:
                 self._instances[instance_id].enabled = True
+                self._instances[instance_id].status = (
+                    InstanceStatus.BUSY if self._instances[instance_id].active_task_ids
+                    else InstanceStatus.IDLE
+                )
                 self._notify_change()
                 return True
             return False
@@ -161,7 +212,7 @@ class InstancePool:
             if instance.protocol == "async_gateway":
                 self.update_heartbeat(instance.id)
                 if instance.status in (InstanceStatus.OFFLINE, InstanceStatus.ERROR):
-                    self.set_status(instance.id, InstanceStatus.IDLE)
+                    self.set_status(instance.id, InstanceStatus.BUSY if instance.active_task_ids else InstanceStatus.IDLE)
                 continue
 
             try:
@@ -170,11 +221,11 @@ class InstancePool:
                     response = await client.get(f"{instance.url}/openapi.json")
                     if response.status_code == 200:
                         self.update_heartbeat(instance.id)
-                        if instance.status == InstanceStatus.OFFLINE:
-                            self.set_status(instance.id, InstanceStatus.IDLE)
+                        if instance.status in (InstanceStatus.OFFLINE, InstanceStatus.ERROR):
+                            self.set_status(instance.id, InstanceStatus.BUSY if instance.active_task_ids else InstanceStatus.IDLE)
                     else:
-                        if instance.current_task_id is None:
+                        if not instance.active_task_ids:
                             self.set_status(instance.id, InstanceStatus.ERROR)
             except Exception:
-                if instance.current_task_id is None:
+                if not instance.active_task_ids:
                     self.set_status(instance.id, InstanceStatus.OFFLINE)

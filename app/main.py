@@ -94,6 +94,8 @@ async def load_persisted_data():
             api_key=inst_data.get("api_key"),
             model=inst_data.get("model"),
             poll_interval=inst_data.get("poll_interval", 3),
+            max_concurrency=inst_data.get("max_concurrency", 1),
+            schedule_priority=inst_data.get("schedule_priority", 0),
         )
         # Override the auto-generated ID with the persisted one
         instance_pool._instances.pop(instance.id)

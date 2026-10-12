@@ -3,7 +3,6 @@ import logging
 from typing import TYPE_CHECKING
 
 from ..models.task import Task, TaskStatus
-from ..models.instance import InstanceStatus
 from .upstream import get_protocol
 from . import database
 from ..utils.time import to_utc_iso, utc_now
@@ -82,8 +81,8 @@ class Scheduler:
 
     async def _dispatch_pending_tasks(self) -> None:
         """Dispatch pending tasks to available instances."""
-        while True:
-            instance = self.pool.get_idle_instance()
+        while self.queue.size():
+            instance = self.pool.get_available_instance(self.config.schedule_strategy)
             if not instance:
                 break
 
@@ -106,9 +105,7 @@ class Scheduler:
         task.started_at = utc_now()
         task.instance_id = instance_id
 
-        self.pool.set_status(instance_id, InstanceStatus.BUSY)
-        self.pool.set_current_task(instance_id, task.id)
-        self.pool.increment_total_tasks(instance_id)
+        self.pool.assign_task(instance_id, task.id)
 
         async with self._lock:
             self._running_tasks[task.id] = task
@@ -136,20 +133,21 @@ class Scheduler:
             await self._handle_task_failure(task, "Instance not found")
             return
 
-        protocol = get_protocol(instance.protocol)
-
         try:
-            result = await asyncio.wait_for(
-                protocol.execute(instance, task.payload, timeout=self.config.task_timeout),
-                timeout=self.config.task_timeout
-            )
+            try:
+                protocol = get_protocol(instance.protocol)
+                result = await asyncio.wait_for(
+                    protocol.execute(instance, task.payload, timeout=self.config.task_timeout),
+                    timeout=self.config.task_timeout
+                )
+            finally:
+                # Release this attempt before a retry can acquire the same task ID.
+                self._release_instance(instance_id, task.id)
             await self._handle_task_success(task, result)
         except asyncio.TimeoutError:
             await self._handle_task_timeout(task)
         except Exception as e:
             await self._handle_task_failure(task, str(e))
-        finally:
-            self._release_instance(instance_id)
 
     async def _handle_task_success(self, task: Task, result: dict) -> None:
         """Handle successful task completion."""
@@ -186,13 +184,13 @@ class Scheduler:
         task.error = error
 
         if task.retry_count < self.config.max_retries:
+            async with self._lock:
+                self._running_tasks.pop(task.id, None)
             task.retry_count += 1
             task.status = TaskStatus.PENDING
             task.started_at = None
             task.instance_id = None
             await asyncio.sleep(self.config.retry_delay)
-            self.queue.enqueue(task)
-
             # Update database: retry - reset to PENDING
             try:
                 await database.update_task_status(
@@ -207,6 +205,7 @@ class Scheduler:
             except Exception as e:
                 logger.error(f"Failed to update task status in database: {e}")
 
+            self.queue.enqueue(task)
             logger.info(f"Task {task.id} requeued (retry {task.retry_count})")
         else:
             # Only count as failed when all retries exhausted
@@ -247,13 +246,13 @@ class Scheduler:
         task.error = "Task execution timeout"
 
         if task.retry_count < self.config.max_retries:
+            async with self._lock:
+                self._running_tasks.pop(task.id, None)
             task.retry_count += 1
             task.status = TaskStatus.PENDING
             task.started_at = None
             task.instance_id = None
             await asyncio.sleep(self.config.retry_delay)
-            self.queue.enqueue(task)
-
             # Update database: retry - reset to PENDING
             try:
                 await database.update_task_status(
@@ -268,6 +267,7 @@ class Scheduler:
             except Exception as e:
                 logger.error(f"Failed to update task status in database: {e}")
 
+            self.queue.enqueue(task)
             logger.info(f"Task {task.id} requeued after timeout (retry {task.retry_count})")
         else:
             # Only count as failed when all retries exhausted
@@ -303,12 +303,9 @@ class Scheduler:
             self._notify_change()
             logger.error(f"Task {task.id} timed out")
 
-    def _release_instance(self, instance_id: str) -> None:
+    def _release_instance(self, instance_id: str, task_id: str) -> None:
         """Release instance after task completion."""
-        instance = self.pool.get_instance(instance_id)
-        if instance and instance.enabled:
-            self.pool.set_status(instance_id, InstanceStatus.IDLE)
-        self.pool.set_current_task(instance_id, None)
+        self.pool.release_task(instance_id, task_id)
 
     async def _check_timeouts(self) -> None:
         """Check for queue timeouts."""

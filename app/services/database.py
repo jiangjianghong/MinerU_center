@@ -52,6 +52,8 @@ async def init_database() -> None:
             "ALTER TABLE instances ADD COLUMN api_key TEXT",
             "ALTER TABLE instances ADD COLUMN model TEXT",
             "ALTER TABLE instances ADD COLUMN poll_interval INTEGER DEFAULT 3",
+            "ALTER TABLE instances ADD COLUMN max_concurrency INTEGER DEFAULT 1",
+            "ALTER TABLE instances ADD COLUMN schedule_priority INTEGER DEFAULT 0",
         ):
             try:
                 await db.execute(ddl)
@@ -155,6 +157,8 @@ async def load_instances() -> list[dict[str, Any]]:
                         "api_key": row["api_key"] if "api_key" in row.keys() else None,
                         "model": row["model"] if "model" in row.keys() else None,
                         "poll_interval": row["poll_interval"] if "poll_interval" in row.keys() and row["poll_interval"] is not None else 3,
+                        "max_concurrency": row["max_concurrency"] if "max_concurrency" in row.keys() and row["max_concurrency"] is not None else 1,
+                        "schedule_priority": row["schedule_priority"] if "schedule_priority" in row.keys() and row["schedule_priority"] is not None else 0,
                     })
     except Exception:
         pass
@@ -166,7 +170,8 @@ async def save_instance(instance_id: str, name: str, url: str, enabled: bool = T
                         total_tasks: int = 0, failed_tasks: int = 0,
                         backend: str = "pipeline", protocol: str = "file_parse",
                         api_key: str | None = None, model: str | None = None,
-                        poll_interval: int = 3) -> None:
+                        poll_interval: int = 3, max_concurrency: int = 1,
+                        schedule_priority: int = 0) -> None:
     """Save or update an instance in database."""
     from datetime import datetime
 
@@ -174,10 +179,11 @@ async def save_instance(instance_id: str, name: str, url: str, enabled: bool = T
         await db.execute("""
             INSERT OR REPLACE INTO instances
             (id, name, url, enabled, total_tasks, failed_tasks, created_at,
-             backend, protocol, api_key, model, poll_interval)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             backend, protocol, api_key, model, poll_interval, max_concurrency, schedule_priority)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (instance_id, name, url, int(enabled), total_tasks, failed_tasks,
-              to_utc_iso(utc_now()), backend, protocol, api_key, model, poll_interval))
+              to_utc_iso(utc_now()), backend, protocol, api_key, model, poll_interval,
+              max_concurrency, schedule_priority))
         await db.commit()
 
 
@@ -201,7 +207,9 @@ async def update_instance_enabled(instance_id: str, enabled: bool) -> None:
 async def update_instance_config(instance_id: str, name: str | None = None,
                                   url: str | None = None, backend: str | None = None,
                                   protocol: str | None = None, api_key: str | None = None,
-                                  model: str | None = None, poll_interval: int | None = None) -> None:
+                                  model: str | None = None, poll_interval: int | None = None,
+                                  max_concurrency: int | None = None,
+                                  schedule_priority: int | None = None) -> None:
     """Update instance configuration (name, url, backend)."""
     updates = []
     params = []
@@ -222,6 +230,12 @@ async def update_instance_config(instance_id: str, name: str | None = None,
         updates.append("model = ?"); params.append(model)
     if poll_interval is not None:
         updates.append("poll_interval = ?"); params.append(poll_interval)
+    if max_concurrency is not None:
+        updates.append("max_concurrency = ?")
+        params.append(max_concurrency)
+    if schedule_priority is not None:
+        updates.append("schedule_priority = ?")
+        params.append(schedule_priority)
 
     if not updates:
         return

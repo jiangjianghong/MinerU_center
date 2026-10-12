@@ -80,6 +80,9 @@ export default {
     model: 'Gateway model',
     modelPlaceholder: 'e.g. Mineru-3.4.5-SS',
     pollInterval: 'Poll interval (s)',
+    maxConcurrency: 'Max concurrency',
+    schedulePriority: 'Priority',
+    inFlight: 'In-flight',
     editNode: 'EDIT.SERVER.NODE',
     updateSuccess: 'Node updated',
     cannotEditUrl: 'Cannot edit URL while task is running'
@@ -101,6 +104,11 @@ export default {
     waitingForTasks: 'waiting_for_tasks...'
   },
   config: {
+    schedulingSettings: 'Scheduling',
+    scheduleStrategy: 'Node dispatch strategy',
+    leastLoaded: 'Least loaded (lowest occupancy)',
+    fillFirst: 'Fill first (highest priority first)',
+    roundRobin: 'Round robin (priority order)',
     title: 'Configuration',
     timeoutSettings: 'Timeout Settings',
     taskTimeout: 'Task Timeout',

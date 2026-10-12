@@ -157,6 +157,24 @@
                 </div>
               </div>
             </div>
+            <div class="config-section">
+              <div class="section-header">
+                <span class="section-icon">🧭</span>
+                <span class="section-title">{{ t('config.schedulingSettings') }}</span>
+              </div>
+              <div class="config-grid">
+                <div class="config-item" style="grid-column: 1 / -1;">
+                  <label for="schedule-strategy" class="config-label">{{ t('config.scheduleStrategy') }}</label>
+                  <div class="input-group">
+                    <select id="schedule-strategy" v-model="formData.schedule_strategy" class="clay-input">
+                      <option value="least_loaded">{{ t('config.leastLoaded') }}</option>
+                      <option value="fill_first">{{ t('config.fillFirst') }}</option>
+                      <option value="round_robin">{{ t('config.roundRobin') }}</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- Footer -->
@@ -204,7 +222,8 @@ const formData = reactive({
   max_retries: 3,
   retry_delay: 5,
   health_check_interval: 30,
-  instance_timeout: 10
+  instance_timeout: 10,
+  schedule_strategy: 'least_loaded'
 })
 
 function close() {

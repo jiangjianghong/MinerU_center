@@ -46,13 +46,32 @@ test('blank custom backends block add and edit submissions', async () => {
 test('edit restores custom values, including the literal custom, and sends their text', async () => {
   for (const backend of ['My Backend', 'custom']) {
     const f = form()
-    f.openEditDialog({ id: '1', name: 'node', url: 'http://mineru', backend, current_task_id: 'running' })
+    f.openEditDialog({ id: '1', name: 'node', url: 'http://mineru', backend, active_task_count: 1 })
     assert.equal(f.editInstance.backend, 'custom')
     assert.equal(f.editInstance.customBackend, backend)
     await f.saveEditInstance()
     assert.equal(f.calls[0][1].backend, backend)
     assert.equal('url' in f.calls[0][1], false)
   }
+})
+
+test('scheduling values submit, reset, and restore independently of protocol', async () => {
+  const f = form()
+  Object.assign(f.newInstance, { name: 'node', url: 'http://mineru', maxConcurrency: 4, schedulePriority: 7 })
+  await f.addInstance()
+  assert.equal(f.calls[0][3].max_concurrency, 4)
+  assert.equal(f.calls[0][3].schedule_priority, 7)
+  assert.equal(f.newInstance.maxConcurrency, 1)
+  assert.equal(f.newInstance.schedulePriority, 0)
+  f.openEditDialog({ id: '1', name: 'node', url: 'http://mineru', max_concurrency: 6,
+    schedule_priority: 0, active_task_count: 2, current_task_id: null })
+  assert.equal(f.editInstance.maxConcurrency, 6)
+  assert.equal(f.editInstance.schedulePriority, 0)
+  f.editInstance.maxConcurrency = 3
+  await f.saveEditInstance()
+  assert.equal(f.calls[1][1].max_concurrency, 3)
+  assert.equal(f.calls[1][1].schedule_priority, 0)
+  assert.equal('url' in f.calls[1][1], false)
 })
 
 test('all presets submit as-is and opening another instance clears custom text', async () => {

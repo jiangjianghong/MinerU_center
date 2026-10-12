@@ -16,6 +16,9 @@ def _to_response(inst) -> InstanceResponse:
         enabled=inst.enabled, backend=str(inst.backend),
         protocol=inst.protocol, api_key=inst.api_key, model=inst.model,
         poll_interval=inst.poll_interval,
+        max_concurrency=inst.max_concurrency,
+        schedule_priority=inst.schedule_priority,
+        active_task_count=inst.active_task_count,
     )
 
 
@@ -47,6 +50,8 @@ async def add_instance(
         api_key=instance_create.api_key,
         model=instance_create.model,
         poll_interval=instance_create.poll_interval,
+        max_concurrency=instance_create.max_concurrency,
+        schedule_priority=instance_create.schedule_priority,
     )
 
     # Persist to SQLite
@@ -62,6 +67,8 @@ async def add_instance(
         api_key=instance.api_key,
         model=instance.model,
         poll_interval=instance.poll_interval,
+        max_concurrency=instance.max_concurrency,
+        schedule_priority=instance.schedule_priority,
     )
 
     return _to_response(instance)
@@ -77,7 +84,7 @@ async def remove_instance(
     if not instance:
         raise HTTPException(status_code=404, detail="Instance not found")
 
-    if instance.current_task_id:
+    if instance.active_task_ids:
         raise HTTPException(
             status_code=400,
             detail="Cannot remove instance with running task"
@@ -102,7 +109,7 @@ async def update_instance(
         raise HTTPException(status_code=404, detail="Instance not found")
 
     # Cannot update URL while instance has a running task
-    if instance_update.url and instance.current_task_id:
+    if instance_update.url is not None and instance.active_task_ids:
         raise HTTPException(
             status_code=400,
             detail="Cannot update URL while instance has running task"
@@ -118,6 +125,8 @@ async def update_instance(
         api_key=instance_update.api_key,
         model=instance_update.model,
         poll_interval=instance_update.poll_interval,
+        max_concurrency=instance_update.max_concurrency,
+        schedule_priority=instance_update.schedule_priority,
     )
 
     if not updated:
@@ -133,6 +142,8 @@ async def update_instance(
         api_key=instance_update.api_key,
         model=instance_update.model,
         poll_interval=instance_update.poll_interval,
+        max_concurrency=instance_update.max_concurrency,
+        schedule_priority=instance_update.schedule_priority,
     )
 
     return _to_response(updated)
@@ -145,7 +156,6 @@ async def enable_instance(
 ):
     """Enable an instance."""
     if pool.enable_instance(instance_id):
-        pool.set_status(instance_id, InstanceStatus.IDLE)
         # Persist to SQLite
         await database.update_instance_enabled(instance_id, True)
         return {"message": "Instance enabled", "instance_id": instance_id}

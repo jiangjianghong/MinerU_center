@@ -51,9 +51,11 @@
                 <span class="detail-icon">⚙️</span>
                 <span class="detail-value">{{ instance.backend || 'pipeline' }}</span>
               </div>
-              <div v-if="instance.current_task_id" class="detail-row active">
+              <div class="detail-row" :class="{ active: (instance.active_task_count || 0) > 0 }">
                 <span class="detail-icon">⚡</span>
-                <span class="detail-value">{{ instance.current_task_id.substring(0, 12) }}...</span>
+                <span class="detail-value">
+                  {{ t('instances.inFlight') }} {{ instance.active_task_count || 0 }}/{{ instance.max_concurrency || 1 }}
+                </span>
               </div>
             </div>
           </div>
@@ -78,7 +80,7 @@
             <button
               class="ctrl-btn danger"
               @click="removeInstance(instance.id)"
-              :disabled="!!instance.current_task_id"
+              :disabled="(instance.active_task_count || 0) > 0"
               :title="t('common.remove')"
             >
               🗑️
@@ -155,6 +157,14 @@
                   :aria-label="t('instances.backendCustom')"
                   :placeholder="t('instances.backendCustomPlaceholder')"
                 />
+              </div>
+              <div class="form-group">
+                <label for="new-max-concurrency" class="form-label">{{ t('instances.maxConcurrency') }}</label>
+                <input id="new-max-concurrency" v-model.number="newInstance.maxConcurrency"
+                       type="number" min="1" max="1000" step="1" class="clay-input" />
+                <label for="new-schedule-priority" class="form-label">{{ t('instances.schedulePriority') }}</label>
+                <input id="new-schedule-priority" v-model.number="newInstance.schedulePriority"
+                       type="number" min="0" step="1" class="clay-input" />
               </div>
               <div class="form-group">
                 <label class="form-label">{{ t('instances.protocol') }}</label>
@@ -254,6 +264,14 @@
                 />
               </div>
               <div class="form-group">
+                <label for="edit-max-concurrency" class="form-label">{{ t('instances.maxConcurrency') }}</label>
+                <input id="edit-max-concurrency" v-model.number="editInstance.maxConcurrency"
+                       type="number" min="1" max="1000" step="1" class="clay-input" />
+                <label for="edit-schedule-priority" class="form-label">{{ t('instances.schedulePriority') }}</label>
+                <input id="edit-schedule-priority" v-model.number="editInstance.schedulePriority"
+                       type="number" min="0" step="1" class="clay-input" />
+              </div>
+              <div class="form-group">
                 <label class="form-label">{{ t('instances.protocol') }}</label>
                 <select v-model="editInstance.protocol" class="clay-input">
                   <option value="file_parse">{{ t('instances.protocolFileParse') }}</option>
@@ -321,13 +339,22 @@ function protocolExtra(form) {
   return extra
 }
 
+function schedulingExtra(form) {
+  return {
+    max_concurrency: Number(form.maxConcurrency),
+    schedule_priority: Number(form.schedulePriority),
+  }
+}
+
 const showAddDialog = ref(false)
 const newInstance = reactive({ name: '', url: '', backend: 'pipeline', customBackend: '',
-  protocol: 'file_parse', apiKey: '', model: '', pollInterval: 3 })
+  protocol: 'file_parse', apiKey: '', model: '', pollInterval: 3,
+  maxConcurrency: 1, schedulePriority: 0 })
 
 const showEditDialog = ref(false)
 const editInstance = reactive({ id: '', name: '', url: '', backend: 'pipeline', customBackend: '',
-  hasRunningTask: false, protocol: 'file_parse', apiKey: '', model: '', pollInterval: 3 })
+  hasRunningTask: false, protocol: 'file_parse', apiKey: '', model: '', pollInterval: 3,
+  maxConcurrency: 1, schedulePriority: 0 })
 
 function openEditDialog(instance) {
   editInstance.id = instance.id
@@ -337,11 +364,13 @@ function openEditDialog(instance) {
   const isPreset = backendPresets.some(option => option.value === backend)
   editInstance.backend = isPreset ? backend : 'custom'
   editInstance.customBackend = isPreset ? '' : backend
-  editInstance.hasRunningTask = !!instance.current_task_id
+  editInstance.hasRunningTask = (instance.active_task_count || 0) > 0
   editInstance.protocol = instance.protocol || 'file_parse'
   editInstance.apiKey = instance.api_key || ''
   editInstance.model = instance.model || ''
   editInstance.pollInterval = instance.poll_interval || 3
+  editInstance.maxConcurrency = instance.max_concurrency || 1
+  editInstance.schedulePriority = instance.schedule_priority || 0
   showEditDialog.value = true
 }
 
@@ -360,6 +389,7 @@ async function saveEditInstance() {
     backend
   }
   Object.assign(data, protocolExtra(editInstance))
+  Object.assign(data, schedulingExtra(editInstance))
   // Only include URL if no running task
   if (!editInstance.hasRunningTask) {
     data.url = editInstance.url
@@ -383,7 +413,8 @@ async function addInstance() {
     ElMessage.warning(t('instances.backendRequired'))
     return
   }
-  const success = await store.addInstance(newInstance.name, newInstance.url, backend, protocolExtra(newInstance))
+  const extra = { ...protocolExtra(newInstance), ...schedulingExtra(newInstance) }
+  const success = await store.addInstance(newInstance.name, newInstance.url, backend, extra)
   if (success) {
     ElMessage.success(t('instances.addSuccess'))
     showAddDialog.value = false
@@ -395,6 +426,8 @@ async function addInstance() {
     newInstance.apiKey = ''
     newInstance.model = ''
     newInstance.pollInterval = 3
+    newInstance.maxConcurrency = 1
+    newInstance.schedulePriority = 0
   } else {
     ElMessage.error(t('instances.addFailed'))
   }

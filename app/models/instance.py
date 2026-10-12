@@ -65,6 +65,8 @@ class InstanceCreate(BaseModel):
     api_key: str | None = None
     model: str | None = None
     poll_interval: int = Field(default=3, ge=1, le=60)
+    max_concurrency: int = Field(default=1, ge=1, le=1000)
+    schedule_priority: int = Field(default=0, ge=0)
 
 
 class InstanceUpdate(BaseModel):
@@ -75,6 +77,8 @@ class InstanceUpdate(BaseModel):
     api_key: str | None = None
     model: str | None = None
     poll_interval: int | None = Field(default=None, ge=1, le=60)
+    max_concurrency: int | None = Field(default=None, ge=1, le=1000)
+    schedule_priority: int | None = Field(default=None, ge=0)
 
 
 class InstanceResponse(BaseModel):
@@ -92,3 +96,6 @@ class InstanceResponse(BaseModel):
     api_key: str | None
     model: str | None
     poll_interval: int
+    max_concurrency: int
+    schedule_priority: int
+    active_task_count: int

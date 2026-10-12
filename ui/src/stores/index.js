@@ -22,7 +22,8 @@ export const useMainStore = defineStore('main', () => {
     max_retries: 3,
     retry_delay: 5,
     health_check_interval: 30,
-    instance_timeout: 10
+    instance_timeout: 10,
+    schedule_strategy: 'least_loaded'
   })
 
   const dataFresh = ref(false)

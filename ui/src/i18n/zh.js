@@ -80,6 +80,9 @@ export default {
     model: '网关模型名',
     modelPlaceholder: '如 Mineru-3.4.5-SS',
     pollInterval: '轮询间隔（秒）',
+    maxConcurrency: '并发上限',
+    schedulePriority: '调度优先级',
+    inFlight: '在途',
     editNode: '编辑服务器节点',
     updateSuccess: '节点更新成功',
     cannotEditUrl: '运行任务中，无法修改地址'
@@ -101,6 +104,11 @@ export default {
     waitingForTasks: '等待任务中...'
   },
   config: {
+    schedulingSettings: '调度策略',
+    scheduleStrategy: '节点分发策略',
+    leastLoaded: '负载优先（占用率最低）',
+    fillFirst: '填满优先（高优先级先填满）',
+    roundRobin: '轮询（按优先级降序）',
     title: '系统配置',
     timeoutSettings: '超时设置',
     taskTimeout: '任务超时',

@@ -199,7 +199,7 @@ export default {
     noBbox: '无 bbox 数据或非 PDF',
     pageNav: '第 {cur} / {total} 页',
     errors: {
-      type: '仅支持 PDF 文件', size: '文件超过 50MB 限制', queueFull: '队列已满，请稍后重试',
+      type: '仅支持 PDF 文件', size: '文件超过 1GB 限制', queueFull: '队列已满，请稍后重试',
       tooLarge: '文件过大', failed: '解析失败', network: '请求失败',
     },
   }

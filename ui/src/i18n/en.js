@@ -199,7 +199,7 @@ export default {
     noBbox: 'No bbox data or not a PDF',
     pageNav: 'Page {cur} / {total}',
     errors: {
-      type: 'Only PDF files are supported', size: 'File exceeds the 50MB limit',
+      type: 'Only PDF files are supported', size: 'File exceeds the 1GB limit',
       queueFull: 'Queue is full, try again later', tooLarge: 'File too large',
       failed: 'Parse failed', network: 'Request failed',
     },

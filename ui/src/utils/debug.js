@@ -1,6 +1,6 @@
 // ui/src/utils/debug.js
 
-export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+export const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
 
 // MinerU /file_parse returns { results: { "<stem>": {...} } }, or a flat object.
 export function extractResult(raw) {

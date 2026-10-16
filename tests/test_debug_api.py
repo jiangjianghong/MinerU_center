@@ -84,6 +84,28 @@ async def test_queue_full_returns_429(monkeypatch):
         app.dependency_overrides.clear()
 
 
+def test_upload_limit_is_one_gib():
+    from app.api.debug import MAX_UPLOAD_BYTES
+    assert MAX_UPLOAD_BYTES == 1024 * 1024 * 1024
+
+
+@pytest.mark.asyncio
+async def test_file_at_size_limit_is_accepted(monkeypatch):
+    async def noop_save(**kwargs):
+        pass
+    monkeypatch.setattr("app.api.debug.database.save_task", noop_save)
+    monkeypatch.setattr("app.api.debug.MAX_UPLOAD_BYTES", 4)
+    debug_store.clear()
+    _override(FakeScheduler(), FakeQueue())
+    try:
+        async with await _ac() as ac:
+            r = await ac.post("/api/debug/tasks", files={"file": ("a.pdf", b"1234", "application/pdf")})
+            assert r.status_code == 200
+            await asyncio.sleep(0)
+    finally:
+        app.dependency_overrides.clear()
+
+
 @pytest.mark.asyncio
 async def test_file_too_large_returns_413(monkeypatch):
     async def noop_save(**kwargs):

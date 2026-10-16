@@ -56,3 +56,13 @@ test('validateFile checks type and size', () => {
   assert.equal(validateFile({ name: 'a.txt', size: 10 }).reason, 'type')
   assert.equal(validateFile({ name: 'a.pdf', size: 1 }, { maxBytes: 0 }).reason, 'size')
 })
+
+test('validateFile accepts PDF files up to 1GB', () => {
+  for (const size of [50 * 1024 * 1024 + 1, 1024 * 1024 * 1024 - 1, 1024 * 1024 * 1024]) {
+    assert.deepEqual(validateFile({ name: 'a.pdf', size }), { ok: true })
+  }
+})
+
+test('validateFile rejects PDF files larger than 1GB', () => {
+  assert.deepEqual(validateFile({ name: 'a.pdf', size: 1024 * 1024 * 1024 + 1 }), { ok: false, reason: 'size' })
+})

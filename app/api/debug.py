@@ -17,7 +17,7 @@ from .tasks import get_queue_manager, get_scheduler, get_config
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/debug", tags=["debug"])
 
-MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
 _TERMINAL = ("completed", "failed", "timeout", "cancelled")
 # Keep strong references to in-flight capture tasks so they are not garbage
 # collected mid-execution (asyncio only holds a weak reference).

@@ -71,8 +71,12 @@ class Scheduler:
         self._lock = asyncio.Lock()
         self._wakeup: asyncio.Event | None = None
         self._on_change_callbacks: list = []
-        self._retention_seconds: int = settings.task_retention_seconds
-        self._cleanup_interval_seconds: int = settings.task_cleanup_interval_seconds
+        self._retention_seconds: int = getattr(
+            config, "task_retention_seconds", settings.task_retention_seconds
+        )
+        self._cleanup_interval_seconds: int = getattr(
+            config, "task_cleanup_interval_seconds", settings.task_cleanup_interval_seconds
+        )
 
     def add_change_callback(self, callback) -> None:
         """Register a callback for state changes."""
@@ -90,6 +94,25 @@ class Scheduler:
         """Wake the scheduler dispatch loop immediately."""
         if self._wakeup is not None:
             self._wakeup.set()
+
+    def update_config(self, new_config: "CenterConfig") -> None:
+        """Apply updated runtime configuration, including artifact cleanup loop."""
+        self.config = new_config
+        new_retention = getattr(new_config, "task_retention_seconds", settings.task_retention_seconds)
+        new_interval = getattr(
+            new_config, "task_cleanup_interval_seconds", settings.task_cleanup_interval_seconds
+        )
+        retention_changed = new_retention != self._retention_seconds
+        interval_changed = new_interval != self._cleanup_interval_seconds
+        self._retention_seconds = new_retention
+        self._cleanup_interval_seconds = new_interval
+
+        if self._running and (retention_changed or interval_changed):
+            if self._cleanup_task is not None:
+                self._cleanup_task.cancel()
+                self._cleanup_task = None
+            if self._retention_seconds > 0:
+                self._cleanup_task = asyncio.create_task(self._cleanup_loop())
 
     def is_healthy(self) -> bool:
         if not self._running:
@@ -191,17 +214,43 @@ class Scheduler:
         return len(expired_ids)
 
     async def _dispatch_pending_tasks(self) -> None:
-        """Dispatch pending tasks to available instances."""
+        """Dispatch pending tasks to available instances (supports pinned targets without head-of-line blocking)."""
         while self.queue.size():
-            instance = self.pool.get_available_instance(self.config.schedule_strategy)
-            if not instance:
+            queued = self.queue.get_all()
+            if not queued:
                 break
 
-            task = self.queue.dequeue()
-            if not task:
-                break
+            dispatched_or_removed = False
+            for task in queued:
+                if task.target_instance_id:
+                    if self.pool.get_instance(task.target_instance_id) is None:
+                        if self.queue.remove(task.id):
+                            await self._handle_task_failure(
+                                task,
+                                f"Target instance '{task.target_instance_id}' not found",
+                                retryable=False,
+                            )
+                            dispatched_or_removed = True
+                        continue
 
-            await self._dispatch_task(task, instance.id)
+                    target_inst = self.pool.get_available_instance_by_id(task.target_instance_id)
+                    if target_inst is None:
+                        continue
+                    if self.queue.remove(task.id):
+                        await self._dispatch_task(task, target_inst.id)
+                        dispatched_or_removed = True
+                        break
+                else:
+                    instance = self.pool.get_available_instance(self.config.schedule_strategy)
+                    if instance is None:
+                        continue
+                    if self.queue.remove(task.id):
+                        await self._dispatch_task(task, instance.id)
+                        dispatched_or_removed = True
+                        break
+
+            if not dispatched_or_removed:
+                break
 
     async def _dispatch_task(self, task: Task, instance_id: str) -> None:
         """Dispatch a single task to an instance."""

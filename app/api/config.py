@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import ValidationError
 from typing import Annotated
 
 from ..models.config import CenterConfig, ConfigUpdate
@@ -34,9 +35,12 @@ async def update_config(
     update_data = config_update.model_dump(exclude_unset=True)
 
     # Create updated config
-    new_config = CenterConfig(
-        **{**cfg.model_dump(), **update_data}
-    )
+    try:
+        new_config = CenterConfig(
+            **{**cfg.model_dump(), **update_data}
+        )
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors()) from exc
 
     # Update in memory
     set_config(new_config)

@@ -17,9 +17,10 @@ class BackendType(str, Enum):
     """MinerU backend types"""
     AUTO = "auto"
     PIPELINE = "pipeline"
-    VLLM_ASYNC_ENGINE = "vllm-async-engine"
     VLM_ENGINE = "vlm-engine"
     HYBRID_ENGINE = "hybrid-engine"
+    VLM_HTTP_CLIENT = "vlm-http-client"
+    HYBRID_HTTP_CLIENT = "hybrid-http-client"
 
 
 class ProtocolType(str, Enum):

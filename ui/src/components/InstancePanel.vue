@@ -5,6 +5,7 @@
       <div class="header-left">
         <span class="header-icon">🖥️</span>
         <span class="header-title">{{ t('instances.title') }}</span>
+        <span class="count-pill">{{ t('instances.nodeCount', { n: instances.length }) }}</span>
       </div>
       <button class="add-btn" @click="showAddDialog = true">
         <span class="btn-icon">+</span>
@@ -50,6 +51,8 @@
               <div class="detail-row">
                 <span class="detail-icon">⚙️</span>
                 <span class="detail-value">{{ instance.backend || 'auto' }}</span>
+                <span class="meta-chip">{{ protocolLabel(instance.protocol) }}</span>
+                <span class="meta-chip">P{{ instance.schedule_priority ?? 0 }}</span>
               </div>
               <div class="detail-row" :class="{ active: (instance.active_task_count || 0) > 0 }">
                 <span class="detail-icon">⚡</span>
@@ -218,7 +221,7 @@
             </div>
 
             <!-- Modal Body -->
-            <div class="modal-body">
+            <div class="modal-body" @input="editDirty = true" @change="editDirty = true">
               <div class="form-group">
                 <label class="form-label">{{ t('instances.nodeName') }}</label>
                 <input
@@ -327,11 +330,18 @@ const { t } = useI18n()
 const backendPresets = [
   { value: 'auto', label: 'Auto', description: 'auto' },
   { value: 'pipeline', label: 'Pipeline', description: 'pipeline' },
-  { value: 'vllm-async-engine', label: 'vLLM Async', description: 'vllm-async-engine' },
-  { value: 'vlm-engine', label: 'vLM Engine', description: 'vlm-engine' },
-  { value: 'hybrid-engine', label: 'Hybrid Engine', description: 'hybrid-engine' }
+  { value: 'vlm-engine', label: 'VLM Engine', description: 'vlm-engine' },
+  { value: 'hybrid-engine', label: 'Hybrid Engine', description: 'hybrid-engine' },
+  { value: 'vlm-http-client', label: 'VLM HTTP Client', description: 'vlm-http-client' },
+  { value: 'hybrid-http-client', label: 'Hybrid HTTP Client', description: 'hybrid-http-client' }
 ]
 const backendOptions = [...backendPresets, { value: 'custom' }]
+
+function protocolLabel(protocol) {
+  if (protocol === 'file_parse') return 'SYNC'
+  if (protocol === 'async_gateway') return 'GW'
+  return 'ASYNC'
+}
 
 function resolveBackend(form) {
   return (form.backend === 'custom' ? form.customBackend : form.backend).trim()
@@ -362,11 +372,12 @@ const newInstance = reactive({ name: '', url: '', backend: 'auto', customBackend
   maxConcurrency: 1, schedulePriority: 0 })
 
 const showEditDialog = ref(false)
+let editDirty = false
 const editInstance = reactive({ id: '', name: '', url: '', backend: 'auto', customBackend: '',
   hasRunningTask: false, protocol: 'mineru_async', apiKey: '', model: '', pollInterval: 3,
   maxConcurrency: 1, schedulePriority: 0 })
 
-function openEditDialog(instance) {
+function applyEditSnapshot(instance) {
   editInstance.id = instance.id
   editInstance.name = instance.name
   editInstance.url = instance.url
@@ -378,10 +389,26 @@ function openEditDialog(instance) {
   editInstance.protocol = instance.protocol || 'mineru_async'
   editInstance.apiKey = instance.api_key || ''
   editInstance.model = instance.model || ''
-  editInstance.pollInterval = instance.poll_interval || 3
-  editInstance.maxConcurrency = instance.max_concurrency || 1
-  editInstance.schedulePriority = instance.schedule_priority || 0
+  editInstance.pollInterval = instance.poll_interval ?? 3
+  editInstance.maxConcurrency = instance.max_concurrency ?? 1
+  editInstance.schedulePriority = instance.schedule_priority ?? 0
+}
+
+function openEditDialog(instance) {
+  editDirty = false
+  applyEditSnapshot(instance)
   showEditDialog.value = true
+  if (typeof store.fetchInstances === 'function') {
+    store.fetchInstances().then((freshList) => {
+      if (!showEditDialog.value || editDirty || editInstance.id !== instance.id || !Array.isArray(freshList)) {
+        return
+      }
+      const latest = freshList.find(item => item.id === instance.id)
+      if (latest) {
+        applyEditSnapshot(latest)
+      }
+    })
+  }
 }
 
 async function saveEditInstance() {
@@ -468,7 +495,8 @@ async function toggleInstance(id, enable) {
   border-radius: 30px;
   border: 2px solid rgba(255, 255, 255, 0.3);
   box-shadow: var(--shadow-convex);
-  height: calc(100vh - 520px);
+  height: clamp(380px, calc(100vh - 460px), 780px);
+  min-height: 380px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -497,6 +525,25 @@ async function toggleInstance(id, enable) {
   font-size: 1.1rem;
   font-weight: 700;
   color: var(--text-main);
+}
+
+.count-pill {
+  padding: 4px 10px;
+  border-radius: 14px;
+  background: var(--bg-dark);
+  color: var(--text-light);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.meta-chip {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--bg-dark);
+  color: var(--text-light);
+  font-size: 0.7rem;
+  font-weight: 700;
+  flex-shrink: 0;
 }
 
 .add-btn {
@@ -534,7 +581,9 @@ async function toggleInstance(id, enable) {
 /* Instances List */
 .instances-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 20px;
   display: flex;
   flex-direction: column;
@@ -546,6 +595,7 @@ async function toggleInstance(id, enable) {
   position: relative;
   display: flex;
   align-items: stretch;
+  flex-shrink: 0;
   background: var(--clay-surface);
   border-radius: 20px;
   border: 2px solid rgba(255, 255, 255, 0.25);
@@ -566,6 +616,7 @@ async function toggleInstance(id, enable) {
 /* Status Indicator */
 .status-indicator {
   width: 50px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -790,17 +841,21 @@ async function toggleInstance(id, enable) {
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 20px;
   z-index: 1000;
 }
 
 .modal-content {
   position: relative;
   width: 90%;
-  max-width: 450px;
+  max-width: 520px;
+  max-height: 90vh;
   background: var(--clay-surface);
   border-radius: 30px;
   border: 2px solid rgba(255, 255, 255, 0.3);
   box-shadow: var(--shadow-convex);
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
@@ -810,6 +865,7 @@ async function toggleInstance(id, enable) {
   align-items: center;
   padding: 20px 24px;
   border-bottom: 2px solid rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
 }
 
 .modal-title {
@@ -848,6 +904,9 @@ async function toggleInstance(id, enable) {
   display: flex;
   flex-direction: column;
   gap: 20px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .form-group {
@@ -906,6 +965,7 @@ async function toggleInstance(id, enable) {
   gap: 12px;
   padding: 20px 24px;
   border-top: 2px solid rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
 }
 
 .clay-btn {

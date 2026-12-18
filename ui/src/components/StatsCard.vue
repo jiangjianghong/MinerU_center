@@ -94,7 +94,7 @@
     </div>
 
     <!-- Instance Status Bar -->
-    <div class="instance-bar clickable" @click="$emit('showInstanceStatus')" title="点击查看实例详情">
+    <div class="instance-bar clickable" @click="$emit('showInstanceStatus')" :title="t('stats.viewDetails')">
       <div class="bar-title">
         <span class="title-icon">📊</span>
         {{ t('stats.instanceStatus') }}
@@ -116,13 +116,22 @@
           <span class="stat-count">{{ stats.instances.offline }}</span>
           <span class="stat-name">{{ t('stats.offline') }}</span>
         </div>
+        <div v-if="stats.instances.disabled > 0" class="instance-stat">
+          <span class="stat-dot muted"></span>
+          <span class="stat-count">{{ stats.instances.disabled }}</span>
+          <span class="stat-name">{{ t('stats.disabled') }}</span>
+        </div>
+        <div class="instance-stat slot-summary">
+          <span class="stat-count">{{ usedSlots }}/{{ totalSlots }}</span>
+          <span class="stat-name">{{ t('stats.slots') }}</span>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useMainStore } from '../stores'
 import { useI18n } from '../i18n'
@@ -130,8 +139,15 @@ import { useI18n } from '../i18n'
 defineEmits(['showFailed', 'showInstanceStatus', 'showAllTasks', 'showPending', 'showRunning', 'showCompleted'])
 
 const store = useMainStore()
-const { stats } = storeToRefs(store)
+const { stats, instances } = storeToRefs(store)
 const { t } = useI18n()
+
+const totalSlots = computed(() =>
+  instances.value
+    .filter(i => i.enabled && (i.status === 'idle' || i.status === 'busy'))
+    .reduce((sum, i) => sum + (i.max_concurrency || 1), 0)
+)
+const usedSlots = computed(() => stats.value.queue.running || 0)
 
 // Animated values
 const animatedTotal = ref(0)
@@ -139,6 +155,7 @@ const animatedPending = ref(0)
 const animatedRunning = ref(0)
 const animatedCompleted = ref(0)
 const animatedFailed = ref(0)
+const activeAnimations = new Map()
 
 // Percentages for progress bars
 const pendingPercent = computed(() => {
@@ -161,8 +178,11 @@ const failedPercent = computed(() => {
   return (stats.value.tasks.failed / stats.value.tasks.total) * 100
 })
 
-function animateValue(ref, target, duration = 500) {
-  const start = ref.value
+function animateValue(targetRef, target, duration = 500) {
+  const prevRaf = activeAnimations.get(targetRef)
+  if (prevRaf) cancelAnimationFrame(prevRaf)
+
+  const start = targetRef.value
   const change = target - start
   const startTime = performance.now()
 
@@ -170,15 +190,24 @@ function animateValue(ref, target, duration = 500) {
     const elapsed = currentTime - startTime
     const progress = Math.min(elapsed / duration, 1)
     const easeOut = 1 - Math.pow(1 - progress, 3)
-    ref.value = Math.round(start + change * easeOut)
+    targetRef.value = Math.round(start + change * easeOut)
 
     if (progress < 1) {
-      requestAnimationFrame(update)
+      activeAnimations.set(targetRef, requestAnimationFrame(update))
+    } else {
+      activeAnimations.delete(targetRef)
     }
   }
 
-  requestAnimationFrame(update)
+  activeAnimations.set(targetRef, requestAnimationFrame(update))
 }
+
+onUnmounted(() => {
+  for (const rafId of activeAnimations.values()) {
+    cancelAnimationFrame(rafId)
+  }
+  activeAnimations.clear()
+})
 
 watch(() => stats.value.tasks.total, (val) => animateValue(animatedTotal, val))
 watch(() => stats.value.queue.pending, (val) => animateValue(animatedPending, val))
@@ -417,6 +446,7 @@ onMounted(() => {
 .stat-dot.green { background: var(--accent-green); }
 .stat-dot.purple { background: var(--accent-purple); }
 .stat-dot.gray { background: var(--text-dim); }
+.stat-dot.muted { background: #b8c1ce; }
 
 .stat-dot.pulse {
   animation: pulseSoft 1.5s ease-in-out infinite;

@@ -28,6 +28,7 @@ class Task(BaseModel):
     error: str | None = None
     retry_count: int = 0
     instance_id: str | None = None
+    target_instance_id: str | None = None
     upstream_task_id: str | None = None
     request_url: str | None = None
     backend: str = "auto"

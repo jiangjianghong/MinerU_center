@@ -117,6 +117,19 @@ class InstancePool:
             selected, self._rr_cursor = select_instance(candidates, strategy, self._rr_cursor)
             return selected
 
+    def get_available_instance_by_id(self, instance_id: str) -> MinerUInstance | None:
+        """Return target instance if enabled, healthy, and has remaining capacity."""
+        with self._lock:
+            inst = self._instances.get(instance_id)
+            if (
+                inst is not None
+                and inst.enabled
+                and inst.status in (InstanceStatus.IDLE, InstanceStatus.BUSY)
+                and inst.active_task_count < inst.max_concurrency
+            ):
+                return inst
+            return None
+
     def assign_task(self, instance_id: str, task_id: str) -> None:
         """Reserve a slot before starting an upstream request."""
         with self._lock:

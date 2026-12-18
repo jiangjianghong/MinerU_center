@@ -101,12 +101,12 @@ npm run dev
 
 ### MinerU 3.x 官方兼容接口（推荐下游直接调用）
 
-完全兼容 MinerU 3.4.5 `mineru-api` 请求参数与响应格式，支持多文件上传、`lang_list` 多语言、`response_format_zip` 与全部解析开关；`backend` 默认为 `auto`（透传到上游时若节点与请求均为 `auto` 则自动省略，由上游节点使用自身默认引擎）：
+完全兼容 MinerU 3.4.5 `mineru-api` 请求参数与响应格式，支持多文件上传、`lang_list` 多语言（不传或为空时默认使用 `["ch"]`）、`response_format_zip` 与全部解析开关；`backend` 默认为 `auto`，预设支持 `pipeline`、`vlm-engine`、`hybrid-engine`、`vlm-http-client`、`hybrid-http-client` 及自定义字符串（透传到上游时若节点与请求均为 `auto` 则自动省略，由上游节点使用自身默认引擎）：
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | POST | `/tasks` | 官方异步提交（`multipart/form-data`），立即返回 `202 Accepted`（含 `task_id`、`status_url`、`result_url`、`queued_ahead`、`message`） |
-| POST | `/file_parse` | 兼容同步解析（支持可选 `async=true` 转为异步 `202`）；同步成功返回 `200`（JSON 或 ZIP + `X-MinerU-Task-*` 头），失败返回 `409`，队列满返回 `429` |
+| POST | `/file_parse` | 兼容官方同步解析接口（与 MinerU 3.4.5 对齐，无 `async` 参数；异步调用请使用 `POST /tasks`）；成功返回 `200`（JSON 或 ZIP + `X-MinerU-Task-*` 头），失败返回 `409`，队列满返回 `429` |
 | GET | `/tasks/{task_id}` | 查询任务状态（含 `queued_ahead`，不含 `results`） |
 | GET | `/tasks/{task_id}/result` | 获取任务结果：未完成返回 `202`、失败返回 `409`、完成返回 `200` 裸结果 JSON（`{backend, version, results}`）或 `.zip` 文件 |
 | GET | `/health` | 兼容健康检查，返回 `protocol_version`、队列/运行/完成/失败统计、保留周期等 |
@@ -119,6 +119,7 @@ npm run dev
 | GET | `/api/tasks/{task_id}` | 获取任务状态/结果（支持已落盘完成的任务） |
 | GET | `/api/tasks` | 获取任务列表 |
 | DELETE | `/api/tasks/{task_id}` | 取消任务（排队中或运行中均可取消） |
+| POST | `/api/tasks/cleanup` | 立即清理过期终态任务产物，返回 `{"cleaned": N}` |
 
 **提交任务请求体：**
 ```json
@@ -139,7 +140,7 @@ npm run dev
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/api/debug/tasks` | 上传文件（multipart）提交调试解析，返回 `task_id` 与排队位置 |
+| POST | `/api/debug/tasks` | 上传文件（multipart）提交调试解析，支持可选 `instance_id` 指定可用节点，返回 `task_id`、`排队位置` 与节点信息 |
 | GET | `/api/debug/tasks/{task_id}` | 轮询调试任务状态；完成后返回完整解析结果 |
 
 调试结果仅在内存中短暂缓存（默认保留最近 10 条、30 分钟），服务重启后丢失。
@@ -197,6 +198,10 @@ npm run dev
 | `retry_delay` | 5 | 重试间隔（秒） |
 | `health_check_interval` | 30 | 健康检查间隔（秒） |
 | `instance_timeout` | 10 | 实例请求超时（秒） |
+| `schedule_strategy` | least_loaded | 节点分发策略（`least_loaded` / `fill_first` / `round_robin`） |
+| `max_upload_bytes` | 1073741824 | 单任务上传大小限制（字节，默认 1GB，`0` 为不限制，支持热更新） |
+| `task_retention_seconds` | 86400 | 终态任务产物保留秒数（默认 24 小时，`0` 关闭自动清理，支持热更新） |
+| `task_cleanup_interval_seconds` | 300 | 过期产物清理检查间隔（秒，最小 10，支持热更新） |
 
 ## 使用示例
 

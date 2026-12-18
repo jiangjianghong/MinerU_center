@@ -240,3 +240,51 @@ async def test_stream_merged_json_result_handles_empty_and_normal_objects(tmp_pa
     assert parsed["task_id"] == "t2"
     assert parsed["backend"] == "hybrid-engine"
     assert parsed["results"]["a"]["md_content"] == "# ok"
+
+
+async def test_scheduler_pinned_target_avoids_head_of_line_blocking_and_handles_missing(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "pinned.db"))
+    await database.init_database()
+
+    pool = InstancePool()
+    node_a = pool.add_instance("http://node-a", "A", max_concurrency=1)
+    node_b = pool.add_instance("http://node-b", "B", max_concurrency=1)
+    pool.set_status(node_a.id, InstanceStatus.IDLE)
+    pool.set_status(node_b.id, InstanceStatus.IDLE)
+    # Occupy Node A's single slot
+    pool.assign_task(node_a.id, "occupying-task")
+
+    queue = QueueManager()
+    sched = Scheduler(queue, pool, CenterConfig(max_retries=2))
+
+    dispatched: list[tuple[str, str]] = []
+
+    async def fake_dispatch(task, instance_id):
+        dispatched.append((task.id, instance_id))
+        queue.remove(task.id)
+
+    monkeypatch.setattr(sched, "_dispatch_task", fake_dispatch)
+
+    # High priority task pinned to busy Node A should NOT block lower priority unpinned task
+    t_pinned = Task(id="pinned-a", priority=9, payload={"file_name": "a.pdf"}, target_instance_id=node_a.id)
+    t_free = Task(id="free-any", priority=1, payload={"file_name": "b.pdf"})
+    t_gone = Task(id="pinned-gone", priority=5, payload={"file_name": "c.pdf"}, target_instance_id="missing-id")
+    sched.pre_register_task_future(t_gone.id)
+    waiter_gone = asyncio.create_task(sched.wait_for_task(t_gone.id))
+
+    queue.enqueue(t_pinned)
+    queue.enqueue(t_free)
+    queue.enqueue(t_gone)
+
+    await sched._dispatch_pending_tasks()
+
+    assert dispatched == [("free-any", node_b.id)]
+    assert queue.get("pinned-a") is not None
+    assert queue.get("pinned-gone") is None
+
+    failed_task = await waiter_gone
+    assert failed_task.status == TaskStatus.FAILED
+    assert failed_task.retry_count == 0
+    assert "missing-id" in (failed_task.error or "")

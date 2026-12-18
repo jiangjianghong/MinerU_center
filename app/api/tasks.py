@@ -54,7 +54,7 @@ async def create_task(
             task_id,
             payload.get("file_name") or "document.pdf",
             raw_b64,
-            max_bytes=settings.max_upload_bytes,
+            max_bytes=cfg.max_upload_bytes,
         )
         payload["uploads"] = [upload_meta]
         payload["file_name"] = upload_meta["original_name"]
@@ -136,6 +136,15 @@ async def create_task(
 
     include = completed_task.status == TaskStatus.COMPLETED
     return build_envelope(completed_task, base, include_results=include)
+
+
+@router.post("/cleanup")
+async def cleanup_expired_tasks(
+    sched: Annotated[Scheduler, Depends(get_scheduler)],
+):
+    """Trigger immediate cleanup of expired terminal task artifacts."""
+    cleaned = await sched.cleanup_expired_tasks()
+    return {"cleaned": cleaned}
 
 
 @router.get("/failed/list")

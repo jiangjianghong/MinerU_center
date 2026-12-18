@@ -31,7 +31,7 @@ MINERU_FORM_FIELDS = frozenset({
     "client_side_output_generation", "start_page_id", "end_page_id",
 })
 
-_INTERNAL_KEYS = frozenset({"uploads", "file_base64", "file_name", "backend"})
+_INTERNAL_KEYS = frozenset({"uploads", "file_base64", "file_name", "backend", "target_instance_id"})
 _BOOL_FIELDS = frozenset({
     "formula_enable", "table_enable", "image_analysis",
     "return_md", "return_middle_json", "return_model_output",

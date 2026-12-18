@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Any
 import uuid
 
-from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -56,7 +56,7 @@ def set_global_config(new_config: CenterConfig) -> None:
     """Update global config."""
     global config
     config = new_config
-    scheduler.config = new_config
+    scheduler.update_config(new_config)
 
 
 async def save_config_to_db(new_config: CenterConfig) -> None:
@@ -96,7 +96,7 @@ async def load_persisted_data():
         await asyncio.to_thread(task_store.cleanup_uploads, task_id)
 
     config = await database.load_config()
-    scheduler.config = config
+    scheduler.update_config(config)
     logger.info(f"Loaded config from database: task_timeout={config.task_timeout}s")
 
     instances = await database.load_instances()
@@ -261,7 +261,7 @@ async def _admit_and_submit_official(
     inflight_uploads += 1
     try:
         uploads = await task_store.save_upload_files(
-            task_id, options.files, max_bytes=settings.max_upload_bytes
+            task_id, options.files, max_bytes=config.max_upload_bytes
         )
     finally:
         inflight_uploads = max(0, inflight_uploads - 1)
@@ -325,20 +325,9 @@ async def submit_parse_task(
 async def mineru_compatible_file_parse(
     request: Request,
     options: Annotated[ParseRequestOptions, Depends(parse_request_form)],
-    async_mode: Annotated[bool, Form(alias="async")] = False,
 ):
-    """MinerU compatible file_parse endpoint (sync by default, optional async flag)."""
-    task = await _admit_and_submit_official(request, options, is_async=async_mode)
-
-    if async_mode:
-        queued_ahead = queue_manager.get_queued_ahead(task.id)
-        payload = to_official_status_payload(
-            _task_to_record(task),
-            request,
-            queued_ahead=0 if queued_ahead is None else queued_ahead,
-        )
-        payload["message"] = "Task submitted successfully"
-        return JSONResponse(status_code=202, content=payload)
+    """MinerU 3.x official synchronous file_parse endpoint."""
+    task = await _admit_and_submit_official(request, options, is_async=False)
 
     result_task = await scheduler.wait_for_task(task.id)
     if result_task is None:
@@ -415,8 +404,8 @@ async def health():
         "failed_tasks": stats.get("failed", 0),
         "max_concurrent_requests": enabled_capacity,
         "processing_window_size": DEFAULT_PROCESSING_WINDOW_SIZE,
-        "task_retention_seconds": settings.task_retention_seconds,
-        "task_cleanup_interval_seconds": settings.task_cleanup_interval_seconds,
+        "task_retention_seconds": config.task_retention_seconds,
+        "task_cleanup_interval_seconds": config.task_cleanup_interval_seconds,
     }
 
 

@@ -75,7 +75,7 @@ test('scheduling values submit, reset, and restore independently of protocol', a
 })
 
 test('all presets submit as-is and opening another instance clears custom text', async () => {
-  for (const backend of ['auto', 'pipeline', 'vllm-async-engine', 'vlm-engine', 'hybrid-engine']) {
+  for (const backend of ['auto', 'pipeline', 'vlm-engine', 'hybrid-engine', 'vlm-http-client', 'hybrid-http-client']) {
     const f = form()
     Object.assign(f.newInstance, { name: 'node', url: 'http://mineru', backend, customBackend: 'ignored' })
     await f.addInstance()
@@ -87,4 +87,39 @@ test('all presets submit as-is and opening another instance clears custom text',
     await f.saveEditInstance()
     assert.equal(f.calls[1][1].backend, backend)
   }
+})
+
+test('legacy vllm-async-engine opens as custom and openEditDialog preserves/refreshes concurrency', async () => {
+  const source = readFileSync(new URL('../src/components/InstancePanel.vue', import.meta.url), 'utf8')
+  const script = source.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '')
+  let resolveFetch
+  const store = {
+    addInstance: async () => true,
+    updateInstance: async () => true,
+    fetchInstances: () => new Promise((resolve) => { resolveFetch = resolve })
+  }
+  const context = vm.createContext({
+    reactive, ref, useMainStore: () => store,
+    storeToRefs: () => ({ instances: ref([]) }), useI18n: () => ({ t: key => key }),
+    ElMessage: { warning() {}, success() {}, error() {} }
+  })
+  const handlers = vm.runInContext(`${script}\n;({ editInstance, openEditDialog })`, context)
+  handlers.openEditDialog({
+    id: 'n1', name: 'node', url: 'http://mineru', backend: 'vllm-async-engine',
+    max_concurrency: 5, schedule_priority: 0, poll_interval: 4
+  })
+  assert.equal(handlers.editInstance.backend, 'custom')
+  assert.equal(handlers.editInstance.customBackend, 'vllm-async-engine')
+  assert.equal(handlers.editInstance.maxConcurrency, 5)
+  assert.equal(handlers.editInstance.schedulePriority, 0)
+  assert.equal(handlers.editInstance.pollInterval, 4)
+
+  resolveFetch([{
+    id: 'n1', name: 'node-fresh', url: 'http://mineru', backend: 'hybrid-engine',
+    max_concurrency: 8, schedule_priority: 3, poll_interval: 5
+  }])
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(handlers.editInstance.maxConcurrency, 8)
+  assert.equal(handlers.editInstance.schedulePriority, 3)
+  assert.equal(handlers.editInstance.backend, 'hybrid-engine')
 })

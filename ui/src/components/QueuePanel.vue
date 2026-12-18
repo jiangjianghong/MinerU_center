@@ -134,7 +134,8 @@ const runningWidth = computed(() => {
   border-radius: 30px;
   border: 2px solid rgba(255, 255, 255, 0.3);
   box-shadow: var(--shadow-convex);
-  height: calc(100vh - 520px);
+  height: clamp(380px, calc(100vh - 460px), 780px);
+  min-height: 380px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -286,7 +287,9 @@ const runningWidth = computed(() => {
 /* Tasks Container */
 .tasks-container {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 20px 24px;
 }
 

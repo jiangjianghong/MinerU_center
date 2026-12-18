@@ -21,7 +21,11 @@ export default {
     sysReady: '系统就绪',
     mem: '内存',
     cpu: '处理器',
-    net: '网络'
+    net: '网络',
+    activeInstances: '在线节点',
+    concurrencyLoad: '并发占用',
+    lastUpdated: '更新于',
+    refreshNow: '立即刷新'
   },
   stats: {
     title: '统计概览',
@@ -33,6 +37,9 @@ export default {
     idle: '空闲',
     busy: '忙碌',
     offline: '离线',
+    disabled: '已禁用',
+    slots: '并发槽位',
+    viewDetails: '点击查看节点详情',
     instanceStatus: '实例状态'
   },
   status: {
@@ -66,8 +73,12 @@ export default {
     connect: '连接',
     initNode: '初始化节点',
     backend: '后端引擎',
-    backendPipeline: 'Pipeline (CPU)',
-    backendVllm: 'vLLM Async Engine (GPU)',
+    backendAuto: 'Auto（自动选择）',
+    backendPipeline: 'Pipeline',
+    backendVlmEngine: 'VLM Engine',
+    backendHybridEngine: 'Hybrid Engine',
+    backendVlmHttp: 'VLM HTTP Client',
+    backendHybridHttp: 'Hybrid HTTP Client',
     backendCustom: '自定义',
     backendCustomDesc: '输入后端引擎名称',
     backendCustomPlaceholder: '请输入 BACKEND 值，例如 my-backend',
@@ -86,7 +97,20 @@ export default {
     inFlight: '在途',
     editNode: '编辑服务器节点',
     updateSuccess: '节点更新成功',
-    cannotEditUrl: '运行任务中，无法修改地址'
+    cannotEditUrl: '运行任务中，无法修改地址',
+    nodeCount: '{n} 个节点',
+    statusTitle: '节点运行与并发状态',
+    statusAll: '全部',
+    statusRunning: '运行中',
+    statusIdle: '空闲',
+    statusOffline: '离线',
+    statusDisabled: '已禁用',
+    activeSlots: '活跃并发槽位',
+    noRunningTasks: '当前无运行任务',
+    slotUtilization: '并发占用',
+    lastHeartbeat: '最近心跳',
+    statsSummary: '累计 {total} · 失败 {failed}',
+    cancelRunningTask: '取消任务'
   },
   queue: {
     title: '任务队列',
@@ -123,6 +147,17 @@ export default {
     instanceSettings: '实例设置',
     healthCheckInterval: '健康检查间隔',
     instanceTimeout: '实例超时',
+    storageSettings: '上传与产物保留',
+    maxUploadMB: '单任务上传上限',
+    maxUploadHint: '0 表示不限制',
+    megabytes: 'MB',
+    taskRetentionSeconds: '产物保留时长',
+    taskRetentionHint: '0 表示不自动清理',
+    taskCleanupIntervalSeconds: '清理检查间隔',
+    cleanupNow: '立即清理过期产物',
+    cleanupSuccess: '已清理 {n} 个过期任务',
+    cleanupFailed: '清理失败',
+    resetDefault: '恢复默认',
     saveSuccess: '配置保存成功',
     saveFailed: '配置保存失败',
     seconds: '秒',
@@ -169,7 +204,9 @@ export default {
     waitTime: '等待时长',
     processingTime: '已处理时长',
     retryCount: '重试次数',
-    requestUrl: '请求端 IP'
+    requestUrl: '请求端 IP',
+    refreshList: '刷新列表',
+    pinnedInstance: '指定节点'
   },
   debug: {
     nav: '文件调试',
@@ -180,7 +217,12 @@ export default {
     selected: '已选择',
     clear: '清除',
     options: {
-      title: '解析参数', backend: '后端', customBackend: '自定义后端', lang: '语言', parseMethod: '解析方式',
+      title: '解析参数',
+      targetInstance: '指定可用节点',
+      autoDispatch: '自动调度（任意可用节点）',
+      noAvailableInstance: '暂无可用在线节点',
+      refreshNodes: '刷新节点',
+      backend: '后端', customBackend: '自定义后端', lang: '语言', parseMethod: '解析方式',
       returnMd: '返回 Markdown', returnMiddleJson: '返回中间结构(middle_json)',
       returnImages: '返回图片', returnModelOutput: '返回模型原始输出',
       priority: '优先级', startPage: '起始页', endPage: '结束页', allPages: '留空=全部页',
@@ -189,6 +231,7 @@ export default {
     submitting: '上传中…',
     uploadProgress: '上传 {n}%',
     statusLabel: '状态',
+    executedOn: '执行节点',
     position: '排队中，前方 {n} 个任务',
     waitingInstance: '等待空闲实例…',
     running: '正在解析…',
@@ -200,8 +243,9 @@ export default {
     noBbox: '无 bbox 数据或非 PDF',
     pageNav: '第 {cur} / {total} 页',
     errors: {
-      type: '仅支持 PDF 文件', size: '文件超过 1GB 限制', queueFull: '队列已满，请稍后重试',
-      tooLarge: '文件过大', failed: '解析失败', network: '请求失败',
+      type: '仅支持 PDF 文件', size: '文件超过 1GB 限制', sizeLimit: '文件超过 {mb}MB 限制',
+      queueFull: '队列已满，请稍后重试', tooLarge: '文件过大', failed: '解析失败',
+      network: '请求失败', instanceUnavailable: '所选节点当前不可用',
     },
   }
 }

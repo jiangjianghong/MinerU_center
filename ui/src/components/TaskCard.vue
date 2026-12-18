@@ -25,9 +25,11 @@
           <span class="meta-icon">⏱️</span>
           <span class="meta-value">{{ formatTime }}</span>
         </div>
-        <div v-if="task.instance_id" class="meta-item">
-          <span class="meta-icon">🖥️</span>
-          <span class="meta-value highlight-blue">{{ task.instance_id.substring(0, 8) }}</span>
+        <div v-if="task.instance_name || task.instance_id || task.target_instance_name" class="meta-item">
+          <span class="meta-icon">{{ task.target_instance_name && !task.instance_id ? '🎯' : '🖥️' }}</span>
+          <span class="meta-value highlight-blue">
+            {{ task.instance_name || task.target_instance_name || task.instance_id.substring(0, 8) }}
+          </span>
         </div>
       </div>
     </div>
@@ -40,10 +42,10 @@
     <!-- Actions -->
     <div class="task-actions">
       <button
-        v-if="type === 'pending'"
+        v-if="type === 'pending' || type === 'running'"
         class="cancel-btn"
         @click="cancelTask"
-        title="CANCEL"
+        :title="t('queue.cancelTask')"
       >
         ×
       </button>
@@ -52,9 +54,9 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { tasksApi } from '../api'
+import { useMainStore } from '../stores'
 import { useI18n } from '../i18n'
 
 const props = defineProps({
@@ -72,7 +74,20 @@ const props = defineProps({
   }
 })
 
+const store = useMainStore()
 const { t } = useI18n()
+const nowTs = ref(Date.now())
+let tickTimer = null
+
+onMounted(() => {
+  tickTimer = setInterval(() => {
+    nowTs.value = Date.now()
+  }, 1000)
+})
+
+onUnmounted(() => {
+  if (tickTimer) clearInterval(tickTimer)
+})
 
 const priorityClass = computed(() => {
   if (props.task.priority >= 8) return 'high'
@@ -97,19 +112,24 @@ const formatTime = computed(() => {
 
   const normalized = /(?:Z|[+-]\d{2}:\d{2})$/.test(time) ? time : `${time}Z`
   const date = new Date(normalized)
-  const now = new Date()
-  const diff = Math.floor((now - date) / 1000)
+  const diff = Math.max(0, Math.floor((nowTs.value - date.getTime()) / 1000))
 
   if (diff < 60) return `${diff}s`
-  if (diff < 3600) return `${Math.floor(diff / 60)}m`
-  return `${Math.floor(diff / 3600)}h`
+  if (diff < 3600) {
+    const mins = Math.floor(diff / 60)
+    const secs = diff % 60
+    return `${mins}m ${secs}s`
+  }
+  const hours = Math.floor(diff / 3600)
+  const mins = Math.floor((diff % 3600) / 60)
+  return `${hours}h ${mins}m`
 })
 
 async function cancelTask() {
-  try {
-    await tasksApi.cancel(props.task.id)
+  const ok = await store.cancelTask(props.task.id)
+  if (ok) {
     ElMessage.success(t('queue.cancelSuccess'))
-  } catch (error) {
+  } else {
     ElMessage.error(t('queue.cancelFailed'))
   }
 }

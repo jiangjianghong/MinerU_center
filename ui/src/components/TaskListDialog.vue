@@ -26,6 +26,13 @@
             <span class="task-count">({{ taskListDialog.total }})</span>
           </div>
           <div class="header-actions">
+            <button
+              class="close-btn"
+              @click="refreshList"
+              :title="t('taskList.refreshList')"
+            >
+              ↻
+            </button>
             <button class="close-btn" @click="store.closeTaskListDialog()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="18" y1="6" x2="6" y2="18"/>
@@ -113,7 +120,7 @@
                     <span class="meta-item highlight">
                       <span class="label">{{ t('taskList.position') }}:</span>
                       <span class="value position-badge">
-                        {{ t('taskList.positionAhead', { n: task.position }) }}
+                        {{ t('taskList.positionAhead', { n: Math.max(0, (task.position || 1) - 1) }) }}
                       </span>
                     </span>
                     <span class="meta-item">
@@ -189,7 +196,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useMainStore } from '../stores'
 import { useI18n } from '../i18n'
@@ -197,6 +204,26 @@ import { useI18n } from '../i18n'
 const store = useMainStore()
 const { taskListDialog } = storeToRefs(store)
 const { t } = useI18n()
+const nowTs = ref(Date.now())
+let tickTimer = null
+
+onMounted(() => {
+  tickTimer = setInterval(() => {
+    nowTs.value = Date.now()
+  }, 1000)
+})
+
+onUnmounted(() => {
+  if (tickTimer) clearInterval(tickTimer)
+})
+
+function refreshList() {
+  store.fetchTasksByStatus(
+    taskListDialog.value.status,
+    taskListDialog.value.page,
+    taskListDialog.value.pageSize
+  )
+}
 
 const dialogTitle = computed(() => {
   switch (taskListDialog.value.status) {
@@ -253,8 +280,7 @@ function formatDuration(seconds) {
 function getWaitTime(isoString) {
   if (!isoString) return '-'
   const created = new Date(normalizeUtc(isoString))
-  const now = new Date()
-  const seconds = Math.floor((now - created) / 1000)
+  const seconds = Math.max(0, Math.floor((nowTs.value - created.getTime()) / 1000))
   if (seconds < 60) return `${seconds}s`
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
   const hours = Math.floor(seconds / 3600)

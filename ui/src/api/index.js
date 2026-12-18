@@ -26,7 +26,9 @@ export const tasksApi = {
 
   retry: (taskId) => api.post(`/tasks/${taskId}/retry`),
 
-  retryAll: () => api.post('/tasks/retry-all')
+  retryAll: () => api.post('/tasks/retry-all'),
+
+  cleanup: () => api.post('/tasks/cleanup')
 }
 
 // Instances API

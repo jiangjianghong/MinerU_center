@@ -107,14 +107,24 @@ async def test_post_tasks_validation_and_limits(isolated_app, monkeypatch):
     )
     assert bad_pm.status_code == 400
 
-    monkeypatch.setattr(main.settings, "max_upload_bytes", 3)
+    monkeypatch.setattr(cfg, "max_upload_bytes", 3)
     too_big = await client.post(
         "/tasks",
         files=[("files", ("a.pdf", b"1234", "application/pdf"))],
     )
     assert too_big.status_code == 413
 
-    monkeypatch.setattr(main.settings, "max_upload_bytes", 1024 * 1024)
+    monkeypatch.setattr(cfg, "max_upload_bytes", 1024 * 1024)
+    cfg.max_queue_size = 10
+    blank_lang = await client.post(
+        "/tasks",
+        files=[("files", ("lang.pdf", b"123", "application/pdf"))],
+        data={"lang_list": ""},
+    )
+    assert blank_lang.status_code == 202
+    assert queue.get(blank_lang.json()["task_id"]).payload["lang_list"] == ["ch"]
+    queue.remove(blank_lang.json()["task_id"])
+
     cfg.max_queue_size = 1
     ok = await client.post(
         "/tasks",
@@ -322,15 +332,18 @@ async def test_sync_file_parse_json_zip_failure_and_legacy_async(isolated_app, m
     )
     assert r_503.status_code == 503
 
-    # 5. Legacy async=true on /file_parse -> 202
+    # 5. /file_parse has no official async parameter; remains synchronous even if async=true sent
+    schema_resp = await client.get("/openapi.json")
+    assert schema_resp.status_code == 200
+    fp_schema = schema_resp.json()["paths"]["/file_parse"]["post"]["requestBody"]["content"]["multipart/form-data"]["schema"]
+    assert "async" not in fp_schema.get("properties", {})
+
     r_legacy_async = await client.post(
         "/file_parse",
         files=[("files", ("doc.pdf", b"%PDF", "application/pdf"))],
         data={"async": "true"},
     )
-    assert r_legacy_async.status_code == 202
-    assert r_legacy_async.json()["status"] == "pending"
-    assert r_legacy_async.json()["message"] == "Task submitted successfully"
+    assert r_legacy_async.status_code == 503
 
 
 async def test_health_endpoint_200_and_503(isolated_app, monkeypatch):
@@ -377,3 +390,30 @@ async def test_api_tasks_get_falls_back_to_db_with_disk_result(isolated_app):
     assert body["task_id"] == "api-done"
     assert body["status"] == "completed"
     assert body["result"]["results"]["a"]["md_content"] == "# DB"
+
+
+async def test_config_hot_update_retention_upload_and_manual_cleanup(isolated_app, monkeypatch):
+    client, _, _, sched, _, _ = isolated_app
+    monkeypatch.setattr(sched, "is_healthy", lambda: True)
+
+    bad = await client.patch("/api/config", json={"max_upload_bytes": -1})
+    assert bad.status_code == 422
+
+    r_upd = await client.patch(
+        "/api/config",
+        json={
+            "max_upload_bytes": 2048,
+            "task_retention_seconds": 7200,
+            "task_cleanup_interval_seconds": 120,
+        },
+    )
+    assert r_upd.status_code == 200
+    assert r_upd.json()["max_upload_bytes"] == 2048
+
+    health = (await client.get("/health")).json()
+    assert health["task_retention_seconds"] == 7200
+    assert health["task_cleanup_interval_seconds"] == 120
+
+    r_clean = await client.post("/api/tasks/cleanup")
+    assert r_clean.status_code == 200
+    assert r_clean.json() == {"cleaned": 0}

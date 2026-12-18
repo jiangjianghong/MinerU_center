@@ -29,7 +29,7 @@ const { currentView } = storeToRefs(store)
   min-height: 100vh;
   background: var(--bg-color);
   position: relative;
-  overflow: hidden;
+  overflow-x: clip;
 }
 
 /* Decorative Background Shapes - 装饰性背景形状 */

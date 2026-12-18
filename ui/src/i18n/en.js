@@ -21,7 +21,11 @@ export default {
     sysReady: 'SYS.READY',
     mem: 'MEM',
     cpu: 'CPU',
-    net: 'NET'
+    net: 'NET',
+    activeInstances: 'ACTIVE NODES',
+    concurrencyLoad: 'SLOT LOAD',
+    lastUpdated: 'UPDATED',
+    refreshNow: 'REFRESH'
   },
   stats: {
     title: 'Statistics',
@@ -33,6 +37,9 @@ export default {
     idle: 'IDLE',
     busy: 'BUSY',
     offline: 'OFFLINE',
+    disabled: 'DISABLED',
+    slots: 'SLOTS',
+    viewDetails: 'Click to view node details',
     instanceStatus: 'INSTANCE.STATUS'
   },
   status: {
@@ -66,8 +73,12 @@ export default {
     connect: 'CONNECT',
     initNode: 'INITIALIZE NODE',
     backend: 'BACKEND.ENGINE',
-    backendPipeline: 'Pipeline (CPU)',
-    backendVllm: 'vLLM Async Engine (GPU)',
+    backendAuto: 'Auto (Default)',
+    backendPipeline: 'Pipeline',
+    backendVlmEngine: 'VLM Engine',
+    backendHybridEngine: 'Hybrid Engine',
+    backendVlmHttp: 'VLM HTTP Client',
+    backendHybridHttp: 'Hybrid HTTP Client',
     backendCustom: 'Custom',
     backendCustomDesc: 'Enter a backend name',
     backendCustomPlaceholder: 'Enter a BACKEND value, e.g. my-backend',
@@ -86,7 +97,20 @@ export default {
     inFlight: 'In-flight',
     editNode: 'EDIT.SERVER.NODE',
     updateSuccess: 'Node updated',
-    cannotEditUrl: 'Cannot edit URL while task is running'
+    cannotEditUrl: 'Cannot edit URL while task is running',
+    nodeCount: '{n} nodes',
+    statusTitle: 'Node Status & Concurrency',
+    statusAll: 'All',
+    statusRunning: 'Running',
+    statusIdle: 'Idle',
+    statusOffline: 'Offline',
+    statusDisabled: 'Disabled',
+    activeSlots: 'Active Concurrency Slots',
+    noRunningTasks: 'No active tasks',
+    slotUtilization: 'Slot Usage',
+    lastHeartbeat: 'Heartbeat',
+    statsSummary: 'Total {total} · Failed {failed}',
+    cancelRunningTask: 'Cancel Task'
   },
   queue: {
     title: 'TASK.QUEUE',
@@ -123,6 +147,17 @@ export default {
     instanceSettings: 'Instance Settings',
     healthCheckInterval: 'Health Check Interval',
     instanceTimeout: 'Instance Timeout',
+    storageSettings: 'Upload & Retention',
+    maxUploadMB: 'Max Upload Size',
+    maxUploadHint: '0 for unlimited',
+    megabytes: 'MB',
+    taskRetentionSeconds: 'Artifact Retention',
+    taskRetentionHint: '0 disables auto cleanup',
+    taskCleanupIntervalSeconds: 'Cleanup Check Interval',
+    cleanupNow: 'Clean Expired Now',
+    cleanupSuccess: 'Cleaned {n} expired tasks',
+    cleanupFailed: 'Cleanup failed',
+    resetDefault: 'Reset Default',
     saveSuccess: 'Configuration saved',
     saveFailed: 'Failed to save configuration',
     seconds: 'sec',
@@ -169,7 +204,9 @@ export default {
     waitTime: 'WAIT TIME',
     processingTime: 'PROC TIME',
     retryCount: 'RETRIES',
-    requestUrl: 'CLIENT IP'
+    requestUrl: 'CLIENT IP',
+    refreshList: 'Refresh',
+    pinnedInstance: 'Pinned Node'
   },
   debug: {
     nav: 'File Debug',
@@ -180,7 +217,12 @@ export default {
     selected: 'Selected',
     clear: 'Clear',
     options: {
-      title: 'Parse Options', backend: 'Backend', customBackend: 'Custom backend', lang: 'Language', parseMethod: 'Parse Method',
+      title: 'Parse Options',
+      targetInstance: 'Target Available Node',
+      autoDispatch: 'Auto dispatch (any available node)',
+      noAvailableInstance: 'No available online nodes',
+      refreshNodes: 'Refresh Nodes',
+      backend: 'Backend', customBackend: 'Custom backend', lang: 'Language', parseMethod: 'Parse Method',
       returnMd: 'Return Markdown', returnMiddleJson: 'Return middle_json',
       returnImages: 'Return images', returnModelOutput: 'Return model output',
       priority: 'Priority', startPage: 'Start Page', endPage: 'End Page', allPages: 'Empty = all pages',
@@ -189,6 +231,7 @@ export default {
     submitting: 'Uploading…',
     uploadProgress: 'Upload {n}%',
     statusLabel: 'Status',
+    executedOn: 'Node',
     position: 'Queued, {n} task(s) ahead',
     waitingInstance: 'Waiting for an idle instance…',
     running: 'Parsing…',
@@ -201,8 +244,9 @@ export default {
     pageNav: 'Page {cur} / {total}',
     errors: {
       type: 'Only PDF files are supported', size: 'File exceeds the 1GB limit',
+      sizeLimit: 'File exceeds the {mb}MB limit',
       queueFull: 'Queue is full, try again later', tooLarge: 'File too large',
-      failed: 'Parse failed', network: 'Request failed',
+      failed: 'Parse failed', network: 'Request failed', instanceUnavailable: 'Selected node is unavailable',
     },
   }
 }

@@ -13,7 +13,17 @@
 
     <main class="debug-main">
       <section class="left">
-        <UploadPanel :status="status" :position="position" :progress="progress" :error="error" @submit="onSubmit" />
+        <UploadPanel
+          :status="status"
+          :position="position"
+          :progress="progress"
+          :error="error"
+          :instances="instances"
+          :max-upload-bytes="config.max_upload_bytes"
+          :instance-name="executedInstanceName"
+          @submit="onSubmit"
+          @refresh-instances="store.fetchInstances()"
+        />
       </section>
       <section class="right clay-card">
         <div v-if="!result" class="empty-state">{{ error || t('debug.empty') }}</div>
@@ -34,7 +44,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useMainStore } from '../stores'
 import { useI18n } from '../i18n'
 import { debugApi } from '../api'
@@ -46,12 +57,14 @@ import BboxViewer from '../components/debug/BboxViewer.vue'
 import JsonViewer from '../components/debug/JsonViewer.vue'
 
 const store = useMainStore()
+const { instances, config } = storeToRefs(store)
 const { t, locale, toggleLocale } = useI18n()
 
 const status = ref('idle')
 const position = ref(null)
 const progress = ref(0)
 const error = ref(null)
+const executedInstanceName = ref(null)
 const file = ref(null)
 const rawResult = ref(null)
 const activeTab = ref('markdown')
@@ -77,7 +90,7 @@ function stopPoll() { if (pollTimer) { clearTimeout(pollTimer); pollTimer = null
 async function onSubmit({ file: f, options }) {
   stopPoll()
   file.value = f
-  rawResult.value = null; error.value = null; position.value = null; progress.value = 0
+  rawResult.value = null; error.value = null; position.value = null; progress.value = 0; executedInstanceName.value = null
   status.value = 'uploading'; activeTab.value = 'markdown'
   try {
     const resp = await debugApi.create(buildDebugForm(f, options), (e) => {
@@ -86,11 +99,15 @@ async function onSubmit({ file: f, options }) {
     currentTaskId = resp.data.task_id
     status.value = resp.data.status || 'pending'
     position.value = resp.data.position ?? null
+    executedInstanceName.value = resp.data.instance_name ?? null
     poll()
   } catch (e) {
     status.value = 'failed'
-    error.value = e?.response?.status === 429 ? t('debug.errors.queueFull')
-      : e?.response?.status === 413 ? t('debug.errors.tooLarge') : t('debug.errors.network')
+    const code = e?.response?.status
+    error.value = code === 429 ? t('debug.errors.queueFull')
+      : code === 413 ? t('debug.errors.tooLarge')
+      : (code === 400 || code === 404) ? t('debug.errors.instanceUnavailable')
+      : t('debug.errors.network')
   }
 }
 
@@ -104,6 +121,7 @@ function poll() {
       if (id !== currentTaskId) return
       status.value = data.status
       position.value = data.position ?? null
+      if (data.instance_name) executedInstanceName.value = data.instance_name
       if (data.status === 'completed') { rawResult.value = data.result; pickDefaultTab(); return }
       if (['failed', 'timeout', 'cancelled'].includes(data.status)) {
         status.value = 'failed'; error.value = data.error || t('debug.errors.failed'); return
@@ -120,6 +138,11 @@ function pickDefaultTab() {
   const keys = tabs.value.map((x) => x.key)
   if (!keys.includes(activeTab.value)) activeTab.value = keys[0] || 'json'
 }
+
+onMounted(() => {
+  store.fetchConfig()
+  store.fetchInstances()
+})
 
 onUnmounted(stopPoll)
 </script>

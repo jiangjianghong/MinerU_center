@@ -33,6 +33,7 @@ async def get_stats(
 ):
     """Return one consistent, lightweight dashboard snapshot."""
     instances = pool.get_all()
+    inst_name_by_id = {inst.id: inst.name for inst in instances}
     queued_tasks = queue.get_all()
     running_tasks = sched.get_all_running_tasks()
     task_stats = await database.get_task_stats()
@@ -50,6 +51,10 @@ async def get_stats(
                 "url": inst.url,
                 "status": inst.status,
                 "current_task_id": inst.current_task_id,
+                "active_task_ids": sorted(inst.active_task_ids),
+                "total_tasks": inst.total_tasks,
+                "failed_tasks": inst.failed_tasks,
+                "last_heartbeat": to_utc_iso(inst.last_heartbeat),
                 "enabled": inst.enabled,
                 "backend": str(inst.backend),
                 "protocol": inst.protocol,
@@ -69,6 +74,12 @@ async def get_stats(
                 "status": task.status,
                 "position": position,
                 "request_url": task.request_url,
+                "target_instance_id": task.target_instance_id,
+                "target_instance_name": (
+                    inst_name_by_id.get(task.target_instance_id)
+                    if task.target_instance_id
+                    else None
+                ),
             }
             for position, task in enumerate(queued_tasks, start=1)
         ],
@@ -80,6 +91,12 @@ async def get_stats(
                 "created_at": to_utc_iso(task.created_at),
                 "started_at": to_utc_iso(task.started_at),
                 "instance_id": task.instance_id,
+                "instance_name": (
+                    inst_name_by_id.get(task.instance_id)
+                    if task.instance_id
+                    else None
+                ),
+                "backend": task.backend,
                 "status": task.status,
                 "request_url": task.request_url,
             }

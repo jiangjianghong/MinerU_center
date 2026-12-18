@@ -33,6 +33,8 @@ def put(
     *,
     result_path: str | None = None,
     result_content_type: str | None = None,
+    instance_id: str | None = None,
+    instance_name: str | None = None,
 ) -> None:
     _store[task_id] = {
         "status": status,
@@ -40,6 +42,8 @@ def put(
         "error": error,
         "result_path": result_path,
         "result_content_type": result_content_type,
+        "instance_id": instance_id,
+        "instance_name": instance_name,
         "created_at": _now(),
     }
     _evict()

@@ -44,17 +44,24 @@ test('scaleBbox maps page coords to canvas', () => {
   assert.deepEqual(r, { left: 0, top: 0, width: 600, height: 800 })
 })
 
-test('buildDebugForm merges defaults', () => {
-  const fd = buildDebugForm(new Blob(['%PDF']), { backend: 'pipeline', priority: 8 })
-  assert.equal(fd.get('backend'), 'pipeline')
+test('buildDebugForm merges defaults and omits empty values', () => {
+  const fd = buildDebugForm(new Blob(['%PDF']), { priority: 8, instance_id: 'node-1' })
+  assert.equal(fd.get('backend'), null)
+  assert.equal(fd.get('lang_list'), null)
+  assert.equal(fd.get('parse_method'), null)
   assert.equal(fd.get('priority'), '8')
-  assert.equal(fd.get('lang_list'), 'ch')
+  assert.equal(fd.get('return_md'), 'true')
+  assert.equal(fd.get('instance_id'), 'node-1')
+
+  const fdAuto = buildDebugForm(new Blob(['%PDF']), { instance_id: '' })
+  assert.equal(fdAuto.get('instance_id'), null)
 })
 
 test('validateFile checks type and size', () => {
   assert.equal(validateFile({ name: 'a.pdf', size: 10 }).ok, true)
   assert.equal(validateFile({ name: 'a.txt', size: 10 }).reason, 'type')
-  assert.equal(validateFile({ name: 'a.pdf', size: 1 }, { maxBytes: 0 }).reason, 'size')
+  assert.equal(validateFile({ name: 'a.pdf', size: 100 }, { maxBytes: 0 }).ok, true)
+  assert.equal(validateFile({ name: 'a.pdf', size: 6 }, { maxBytes: 5 }).reason, 'size')
 })
 
 test('validateFile accepts PDF files up to 1GB', () => {

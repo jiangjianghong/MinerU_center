@@ -90,9 +90,15 @@
         </span>
       </div>
       <div class="footer-right">
-        <span class="footer-item">{{ t('dashboard.mem') }}: 64%</span>
-        <span class="footer-item">{{ t('dashboard.cpu') }}: 23%</span>
-        <span class="footer-item">{{ t('dashboard.net') }}: OK</span>
+        <span class="footer-item">
+          {{ t('dashboard.activeInstances') }}: {{ activeInstanceCount }}/{{ instances.length }}
+        </span>
+        <span class="footer-item">
+          {{ t('dashboard.concurrencyLoad') }}: {{ usedSlots }}/{{ totalSlots }} ({{ slotPercent }}%)
+        </span>
+        <span class="footer-item">
+          {{ t('dashboard.lastUpdated') }}: {{ formattedLastUpdated }}
+        </span>
       </div>
     </footer>
 
@@ -111,7 +117,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useMainStore } from '../stores'
 import { useI18n } from '../i18n'
@@ -124,8 +130,25 @@ import InstanceStatusDialog from '../components/InstanceStatusDialog.vue'
 import TaskListDialog from '../components/TaskListDialog.vue'
 
 const store = useMainStore()
-const { dataFresh } = storeToRefs(store)
+const { dataFresh, instances, stats, lastUpdated } = storeToRefs(store)
 const { t, locale, toggleLocale } = useI18n()
+
+const activeInstanceCount = computed(() =>
+  instances.value.filter(i => i.enabled && (i.status === 'idle' || i.status === 'busy')).length
+)
+const totalSlots = computed(() =>
+  instances.value
+    .filter(i => i.enabled && (i.status === 'idle' || i.status === 'busy'))
+    .reduce((sum, i) => sum + (i.max_concurrency || 1), 0)
+)
+const usedSlots = computed(() => stats.value.queue.running || 0)
+const slotPercent = computed(() =>
+  totalSlots.value > 0 ? Math.min(100, Math.round((usedSlots.value / totalSlots.value) * 100)) : 0
+)
+const formattedLastUpdated = computed(() => {
+  if (!lastUpdated.value) return '--:--:--'
+  return new Date(lastUpdated.value).toLocaleTimeString('en-US', { hour12: false })
+})
 
 const showConfig = ref(false)
 const showFailedTasks = ref(false)
@@ -341,6 +364,14 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: 420px 1fr;
   gap: 32px;
+  align-items: stretch;
+  min-height: 0;
+}
+
+.instances-section,
+.queue-section {
+  min-width: 0;
+  min-height: 0;
 }
 
 /* ============================================

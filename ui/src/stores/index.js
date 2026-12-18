@@ -7,7 +7,7 @@ export const useMainStore = defineStore('main', () => {
   const stats = ref({
     queue: { pending: 0, running: 0 },
     tasks: { total: 0, completed: 0, failed: 0 },
-    instances: { total: 0, idle: 0, busy: 0, offline: 0 }
+    instances: { total: 0, idle: 0, busy: 0, offline: 0, disabled: 0 }
   })
 
   const instances = ref([])
@@ -23,17 +23,24 @@ export const useMainStore = defineStore('main', () => {
     retry_delay: 5,
     health_check_interval: 30,
     instance_timeout: 10,
-    schedule_strategy: 'least_loaded'
+    schedule_strategy: 'least_loaded',
+    max_upload_bytes: 1024 * 1024 * 1024,
+    task_retention_seconds: 86400,
+    task_cleanup_interval_seconds: 300
   })
 
   const dataFresh = ref(false)
+  const lastUpdated = ref(null)
   const currentView = ref('dashboard')  // 'dashboard' | 'debug'
   function setView(view) { currentView.value = view }
   let pollTimer = null
   let pollInFlight = false
+  let pendingForceRefresh = false
+  let statsSeq = 0
+  let instancesVersion = 0
   let polling = false
   let failureCount = 0
-  const failureDelays = [2000, 5000, 10000, 30000]
+  const failureDelays = [2000, 5000, 15000, 30000]
 
   // Task list dialog state
   const taskListDialog = ref({
@@ -52,32 +59,60 @@ export const useMainStore = defineStore('main', () => {
   const totalCompleted = computed(() => stats.value.tasks.completed)
   const totalFailed = computed(() => stats.value.tasks.failed)
 
+  function computeInstanceCounts(list) {
+    return {
+      total: list.length,
+      idle: list.filter(i => i.enabled && i.status === 'idle').length,
+      busy: list.filter(i => i.enabled && i.status === 'busy').length,
+      offline: list.filter(i => i.enabled && (i.status === 'offline' || i.status === 'error')).length,
+      disabled: list.filter(i => !i.enabled).length
+    }
+  }
+
   // Actions
-  async function fetchStats() {
-    if (pollInFlight) return false
+  async function fetchStats({ force = false } = {}) {
+    if (pollInFlight) {
+      if (force) pendingForceRefresh = true
+      return false
+    }
     pollInFlight = true
+    const seq = ++statsSeq
+    const instVer = instancesVersion
     try {
       const response = await statsApi.get()
+      if (seq < statsSeq) return false
       const data = response.data
       stats.value = {
         queue: data.queue,
         tasks: data.tasks,
-        instances: {
-          total: data.instances.length,
-          idle: data.instances.filter(i => i.status === 'idle' && i.enabled).length,
-          busy: data.instances.filter(i => i.status === 'busy').length,
-          offline: data.instances.filter(i => i.status === 'offline' || i.status === 'error').length
-        }
+        instances: instVer === instancesVersion
+          ? computeInstanceCounts(data.instances || [])
+          : stats.value.instances
       }
-      const prevById = new Map(instances.value.map(item => [item.id, item]))
-      instances.value = data.instances.map(item => {
-        const prev = prevById.get(item.id)
-        return prev ? { ...prev, ...item } : item
-      })
+      if (instVer === instancesVersion) {
+        const prevById = new Map(instances.value.map(item => [item.id, item]))
+        instances.value = (data.instances || []).map(item => {
+          const prev = prevById.get(item.id)
+          return prev ? { ...prev, ...item } : item
+        })
+      }
       queuedTasks.value = data.queued_tasks || []
       runningTasks.value = data.running_tasks || []
       dataFresh.value = true
+      lastUpdated.value = new Date().toISOString()
       failureCount = 0
+
+      if (
+        taskListDialog.value.visible &&
+        (taskListDialog.value.status === 'pending' || taskListDialog.value.status === 'running')
+      ) {
+        fetchTasksByStatus(
+          taskListDialog.value.status,
+          taskListDialog.value.page,
+          taskListDialog.value.pageSize,
+          { silent: true }
+        )
+      }
       return true
     } catch (error) {
       dataFresh.value = false
@@ -86,15 +121,26 @@ export const useMainStore = defineStore('main', () => {
       return false
     } finally {
       pollInFlight = false
+      if (pendingForceRefresh) {
+        pendingForceRefresh = false
+        fetchStats({ force: true })
+      }
     }
   }
 
   async function fetchInstances() {
     try {
       const response = await instancesApi.list()
-      instances.value = response.data
+      instancesVersion += 1
+      instances.value = response.data || []
+      stats.value = {
+        ...stats.value,
+        instances: computeInstanceCounts(instances.value)
+      }
+      return instances.value
     } catch (error) {
       console.error('Failed to fetch instances:', error)
+      return null
     }
   }
 
@@ -122,6 +168,7 @@ export const useMainStore = defineStore('main', () => {
     try {
       await instancesApi.add(name, url, backend, extra)
       await fetchInstances()
+      await refreshDashboard({ force: true })
       return true
     } catch (error) {
       console.error('Failed to add instance:', error)
@@ -133,6 +180,7 @@ export const useMainStore = defineStore('main', () => {
     try {
       await instancesApi.update(instanceId, data)
       await fetchInstances()
+      await refreshDashboard({ force: true })
       return true
     } catch (error) {
       console.error('Failed to update instance:', error)
@@ -144,6 +192,7 @@ export const useMainStore = defineStore('main', () => {
     try {
       await instancesApi.remove(instanceId)
       await fetchInstances()
+      await refreshDashboard({ force: true })
       return true
     } catch (error) {
       console.error('Failed to remove instance:', error)
@@ -159,6 +208,7 @@ export const useMainStore = defineStore('main', () => {
         await instancesApi.disable(instanceId)
       }
       await fetchInstances()
+      await refreshDashboard({ force: true })
       return true
     } catch (error) {
       console.error('Failed to toggle instance:', error)
@@ -185,8 +235,8 @@ export const useMainStore = defineStore('main', () => {
     schedulePoll()
   }
 
-  async function refreshDashboard() {
-    return fetchStats()
+  async function refreshDashboard({ force = true } = {}) {
+    return fetchStats({ force })
   }
 
   function handleVisibilityChange() {
@@ -212,12 +262,37 @@ export const useMainStore = defineStore('main', () => {
 
   function init() {
     fetchConfig()
+    fetchInstances()
     startPolling()
+  }
+
+  async function cancelTask(taskId) {
+    try {
+      await tasksApi.cancel(taskId)
+      await refreshDashboard({ force: true })
+      return true
+    } catch (error) {
+      console.error('Failed to cancel task:', error)
+      return false
+    }
+  }
+
+  async function cleanupExpiredTasks() {
+    try {
+      const response = await tasksApi.cleanup()
+      await refreshDashboard({ force: true })
+      return response.data?.cleaned ?? 0
+    } catch (error) {
+      console.error('Failed to cleanup expired tasks:', error)
+      return null
+    }
   }
 
   async function retryTask(taskId) {
     try {
       await tasksApi.retry(taskId)
+      await fetchFailedTasks()
+      await refreshDashboard({ force: true })
       return true
     } catch (error) {
       console.error('Failed to retry task:', error)
@@ -240,6 +315,8 @@ export const useMainStore = defineStore('main', () => {
   async function retryAllTasks() {
     try {
       const response = await tasksApi.retryAll()
+      await fetchFailedTasks()
+      await refreshDashboard({ force: true })
       return response.data.count
     } catch (error) {
       console.error('Failed to retry all tasks:', error)
@@ -248,8 +325,8 @@ export const useMainStore = defineStore('main', () => {
   }
 
   // Task list dialog methods
-  async function fetchTasksByStatus(status = null, page = 1, pageSize = 50) {
-    taskListDialog.value.loading = true
+  async function fetchTasksByStatus(status = null, page = 1, pageSize = 50, { silent = false } = {}) {
+    if (!silent) taskListDialog.value.loading = true
     try {
       const response = await tasksApi.listByStatus(status, page, pageSize)
       taskListDialog.value.tasks = response.data.tasks || []
@@ -258,10 +335,12 @@ export const useMainStore = defineStore('main', () => {
       taskListDialog.value.pageSize = pageSize
     } catch (error) {
       console.error('Failed to fetch tasks:', error)
-      taskListDialog.value.tasks = []
-      taskListDialog.value.total = 0
+      if (!silent) {
+        taskListDialog.value.tasks = []
+        taskListDialog.value.total = 0
+      }
     } finally {
-      taskListDialog.value.loading = false
+      if (!silent) taskListDialog.value.loading = false
     }
   }
 
@@ -288,6 +367,7 @@ export const useMainStore = defineStore('main', () => {
     failedTasks,
     config,
     dataFresh,
+    lastUpdated,
     taskListDialog,
     currentView,
 
@@ -310,6 +390,8 @@ export const useMainStore = defineStore('main', () => {
     startPolling,
     stopPolling,
     init,
+    cancelTask,
+    cleanupExpiredTasks,
     fetchFailedTasks,
     retryTask,
     retryAllTasks,

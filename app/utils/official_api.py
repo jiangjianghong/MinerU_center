@@ -139,6 +139,9 @@ async def parse_request_form(
         )
 
     normalized_backend = (backend or "").strip() or "auto"
+    normalized_langs = [
+        lang.strip() for lang in (lang_list or []) if isinstance(lang, str) and lang.strip()
+    ] or ["ch"]
     normalized_server_url = None if server_url == "" else server_url
 
     if client_side_output_generation:
@@ -151,7 +154,7 @@ async def parse_request_form(
     effective_return_original_file = bool(return_original_file and response_format_zip)
     return ParseRequestOptions(
         files=list(files),
-        lang_list=list(lang_list) if lang_list else ["ch"],
+        lang_list=normalized_langs,
         backend=normalized_backend,
         effort=effort,
         parse_method=parse_method,

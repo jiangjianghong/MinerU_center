@@ -52,6 +52,11 @@ async def get_stats(
                 "current_task_id": inst.current_task_id,
                 "enabled": inst.enabled,
                 "backend": str(inst.backend),
+                "protocol": inst.protocol,
+                "poll_interval": inst.poll_interval,
+                "max_concurrency": inst.max_concurrency,
+                "schedule_priority": inst.schedule_priority,
+                "active_task_count": inst.active_task_count,
             }
             for inst in instances
         ],

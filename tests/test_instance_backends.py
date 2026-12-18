@@ -57,11 +57,11 @@ async def test_empty_backend_is_rejected_without_changing_instance(instance_api,
         assert invalid.status_code == 422
         assert pool.get_all() == []
         created = (await client.post("/api/instances", json={"name": "test", "url": "http://mineru"})).json()
-        assert created["backend"] == "pipeline"
+        assert created["backend"] == "auto"
         invalid_edit = await client.patch(f"/api/instances/{created['id']}", json={"name": "changed", "backend": backend})
         assert invalid_edit.status_code == 422
         assert pool.get_instance(created["id"]).name == "test"
-        assert (await database.load_instances())[0]["backend"] == "pipeline"
+        assert (await database.load_instances())[0]["backend"] == "auto"
 
 
 @pytest.mark.asyncio
@@ -94,3 +94,17 @@ async def test_mineru_receives_resolved_backend(monkeypatch, task_backend, expec
         payload["backend"] = task_backend
     assert await MinerUClient("http://mineru").submit_task(payload, "custom-engine") == {"ok": True}
     assert f'name="backend"\r\n\r\n{expected}\r\n'.encode() in requests[0].content
+
+
+@pytest.mark.asyncio
+async def test_mineru_omits_backend_when_both_auto(monkeypatch):
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    monkeypatch.setattr(httpx, "AsyncClient", partial(httpx.AsyncClient, transport=httpx.MockTransport(respond)))
+    payload = {"file_base64": base64.b64encode(b"pdf").decode(), "file_name": "test.pdf", "backend": "auto"}
+    assert await MinerUClient("http://mineru").submit_task(payload, "auto") == {"ok": True}
+    assert b'name="backend"' not in requests[0].content

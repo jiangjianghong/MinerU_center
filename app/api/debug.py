@@ -1,26 +1,24 @@
 import asyncio
-import base64
 import logging
 from typing import Annotated
+import uuid
 
-from fastapi import APIRouter, HTTPException, Depends, Request, UploadFile, File, Form
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
+from ..models.config import CenterConfig
 from ..models.task import Task, TaskStatus
+from ..services import database, debug_store, task_store
 from ..services.queue_manager import QueueManager
 from ..services.scheduler import Scheduler
-from ..services import database, debug_store
-from ..models.config import CenterConfig
-from ..utils.time import to_utc_iso
 from ..utils.request_source import get_client_ip
-from .tasks import get_queue_manager, get_scheduler, get_config
+from ..utils.time import to_utc_iso
+from .tasks import get_config, get_queue_manager, get_scheduler
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/debug", tags=["debug"])
 
 MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
 _TERMINAL = ("completed", "failed", "timeout", "cancelled")
-# Keep strong references to in-flight capture tasks so they are not garbage
-# collected mid-execution (asyncio only holds a weak reference).
 _capture_tasks: set = set()
 
 
@@ -31,7 +29,7 @@ async def create_debug_task(
     sched: Annotated[Scheduler, Depends(get_scheduler)],
     cfg: Annotated[CenterConfig, Depends(get_config)],
     file: UploadFile = File(...),
-    backend: str = Form("vllm-async-engine"),
+    backend: str = Form("auto"),
     lang_list: str = Form("ch"),
     parse_method: str = Form("auto"),
     return_md: str = Form("true"),
@@ -42,18 +40,21 @@ async def create_debug_task(
     start_page_id: str = Form("0"),
     end_page_id: str = Form("99999"),
 ):
-    content = await file.read()
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File too large")
     if queue.size() >= cfg.max_queue_size:
+        await task_store.close_upload_files([file])
         raise HTTPException(status_code=429, detail="Queue is full")
 
-    encoded = await asyncio.to_thread(base64.b64encode, content)
+    task_id = str(uuid.uuid4())
+    uploads = await task_store.save_upload_files(
+        task_id, [file], max_bytes=MAX_UPLOAD_BYTES
+    )
+    normalized_backend = (backend or "").strip() or "auto"
+    file_names = [item["stem"] for item in uploads]
     payload = {
-        "file_name": file.filename,
-        "file_base64": encoded.decode("utf-8"),
-        "backend": backend,
-        "lang_list": lang_list,
+        "uploads": uploads,
+        "file_name": uploads[0]["original_name"],
+        "backend": normalized_backend,
+        "lang_list": [lang_list],
         "parse_method": parse_method,
         "start_page_id": start_page_id,
         "end_page_id": end_page_id,
@@ -64,16 +65,27 @@ async def create_debug_task(
     }
 
     task = Task(
+        id=task_id,
         payload=payload,
         priority=priority if cfg.enable_priority else 5,
         request_url=get_client_ip(request),
+        backend=normalized_backend,
+        file_names=file_names,
+        is_async=True,
     )
 
     try:
         await database.save_task(
-            task_id=task.id, status=task.status.value, priority=task.priority,
-            payload=payload, file_name=file.filename,
-            created_at=to_utc_iso(task.created_at), request_url=task.request_url,
+            task_id=task.id,
+            status=task.status.value,
+            priority=task.priority,
+            payload=payload,
+            file_name=uploads[0]["original_name"],
+            created_at=to_utc_iso(task.created_at),
+            request_url=task.request_url,
+            backend=normalized_backend,
+            file_names=file_names,
+            is_async=True,
         )
     except Exception as e:
         logger.error(f"Failed to save debug task: {e}")
@@ -84,6 +96,8 @@ async def create_debug_task(
     _capture_tasks.add(capture)
     capture.add_done_callback(_capture_tasks.discard)
     position = queue.enqueue(task)
+    if hasattr(sched, "notify_wakeup"):
+        sched.notify_wakeup()
 
     return {"task_id": task.id, "status": TaskStatus.PENDING.value, "position": position}
 
@@ -96,7 +110,13 @@ async def _capture_result(sched: Scheduler, task_id: str) -> None:
             return
         status = task.status.value if hasattr(task.status, "value") else str(task.status)
         if status == TaskStatus.COMPLETED.value:
-            debug_store.put(task_id, status, result=task.result)
+            debug_store.put(
+                task_id,
+                status,
+                result=task.result,
+                result_path=task.result_path,
+                result_content_type=task.result_content_type,
+            )
         else:
             debug_store.put(task_id, status, error=task.error)
     except Exception as e:
@@ -112,8 +132,30 @@ async def get_debug_task(
 ):
     entry = debug_store.get(task_id)
     if entry and entry["status"] in _TERMINAL:
-        return {"task_id": task_id, "status": entry["status"], "position": None,
-                "result": entry["result"], "error": entry["error"]}
+        result_path = entry.get("result_path")
+        if result_path and "zip" not in (entry.get("result_content_type") or "").lower():
+            try:
+                abs_path = task_store.resolve_path(result_path)
+                if abs_path.is_file():
+                    return await task_store.stream_wrapped_json_result(
+                        {
+                            "task_id": task_id,
+                            "status": entry["status"],
+                            "position": None,
+                            "error": entry["error"],
+                        },
+                        "result",
+                        abs_path,
+                    )
+            except ValueError:
+                pass
+        return {
+            "task_id": task_id,
+            "status": entry["status"],
+            "position": None,
+            "result": entry["result"],
+            "error": entry["error"],
+        }
 
     if sched.get_running_task(task_id):
         return {"task_id": task_id, "status": "running", "position": None,

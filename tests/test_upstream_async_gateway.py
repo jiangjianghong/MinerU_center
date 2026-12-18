@@ -31,6 +31,11 @@ def test_build_form_maps_fields_and_bools():
     assert data["lang_list"] == "ch"
 
 
+def test_build_form_omits_backend_when_both_auto():
+    _, data = build_gateway_form(_payload(), _instance(backend="auto"))
+    assert "backend" not in data
+
+
 async def test_execute_submit_poll_result_happy_path(monkeypatch):
     monkeypatch.setattr("asyncio.sleep", _noop_sleep)
     calls = {"status": 0}

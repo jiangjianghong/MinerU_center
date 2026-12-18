@@ -4,6 +4,7 @@ import httpx
 import pytest
 from app.models.instance import MinerUInstance
 from app.services.upstream.file_parse import FileParseProtocol
+from app.services.upstream.mineru_async import MinerUAsyncProtocol
 from app.services.upstream.registry import get_protocol
 
 
@@ -33,6 +34,7 @@ async def test_file_parse_posts_to_file_parse_and_returns_json():
     assert b"pipeline" in captured["body"]
 
 
-def test_registry_returns_file_parse_by_default():
+def test_registry_returns_mineru_async_by_default():
     assert isinstance(get_protocol("file_parse"), FileParseProtocol)
-    assert isinstance(get_protocol("unknown-x"), FileParseProtocol)
+    assert isinstance(get_protocol("mineru_async"), MinerUAsyncProtocol)
+    assert isinstance(get_protocol("unknown-x"), MinerUAsyncProtocol)

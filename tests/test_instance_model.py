@@ -2,9 +2,10 @@
 from app.models.instance import MinerUInstance, InstanceCreate, InstanceResponse
 
 
-def test_instance_defaults_to_file_parse_protocol():
+def test_instance_defaults_to_mineru_async_protocol():
     inst = MinerUInstance(name="n", url="http://x")
-    assert inst.protocol == "file_parse"
+    assert inst.protocol == "mineru_async"
+    assert inst.backend == "auto"
     assert inst.api_key is None
     assert inst.model is None
     assert inst.poll_interval == 3

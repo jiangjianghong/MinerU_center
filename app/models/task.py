@@ -30,6 +30,15 @@ class Task(BaseModel):
     instance_id: str | None = None
     upstream_task_id: str | None = None
     request_url: str | None = None
+    backend: str = "auto"
+    version: str | None = None
+    file_names: list[str] = Field(default_factory=list)
+    is_async: bool = False
+    response_format_zip: bool = False
+    result_path: str | None = None
+    result_content_type: str | None = None
+    result_size: int | None = None
+    result_has_backend: bool = True
 
     def __lt__(self, other: "Task") -> bool:
         # Higher priority comes first (max heap behavior)

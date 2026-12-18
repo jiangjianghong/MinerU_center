@@ -25,8 +25,23 @@ def _evict() -> None:
         _store.pop(oldest, None)
 
 
-def put(task_id: str, status: str, result: dict | None = None, error: str | None = None) -> None:
-    _store[task_id] = {"status": status, "result": result, "error": error, "created_at": _now()}
+def put(
+    task_id: str,
+    status: str,
+    result: dict | None = None,
+    error: str | None = None,
+    *,
+    result_path: str | None = None,
+    result_content_type: str | None = None,
+) -> None:
+    _store[task_id] = {
+        "status": status,
+        "result": result,
+        "error": error,
+        "result_path": result_path,
+        "result_content_type": result_content_type,
+        "created_at": _now(),
+    }
     _evict()
 
 

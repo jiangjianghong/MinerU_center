@@ -11,7 +11,7 @@ from app.models.instance import InstanceStatus
 class _FakeProtocol:
     def __init__(self):
         self.seen = None
-    async def execute(self, instance, payload, *, timeout):
+    async def execute(self, instance, payload, *, timeout, **kwargs):
         self.seen = instance
         return {"backend": instance.backend, "version": "x",
                 "results": {"a": {"md_content": "# done"}}}

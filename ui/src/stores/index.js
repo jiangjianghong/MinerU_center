@@ -69,7 +69,11 @@ export const useMainStore = defineStore('main', () => {
           offline: data.instances.filter(i => i.status === 'offline' || i.status === 'error').length
         }
       }
-      instances.value = data.instances
+      const prevById = new Map(instances.value.map(item => [item.id, item]))
+      instances.value = data.instances.map(item => {
+        const prev = prevById.get(item.id)
+        return prev ? { ...prev, ...item } : item
+      })
       queuedTasks.value = data.queued_tasks || []
       runningTasks.value = data.running_tasks || []
       dataFresh.value = true
@@ -114,7 +118,7 @@ export const useMainStore = defineStore('main', () => {
     }
   }
 
-  async function addInstance(name, url, backend = 'pipeline', extra = {}) {
+  async function addInstance(name, url, backend = 'auto', extra = {}) {
     try {
       await instancesApi.add(name, url, backend, extra)
       await fetchInstances()

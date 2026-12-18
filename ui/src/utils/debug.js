@@ -56,7 +56,7 @@ export function buildDebugForm(file, options = {}) {
   const fd = new FormData()
   fd.append('file', file)
   const merged = {
-    backend: 'vllm-async-engine', lang_list: 'ch', parse_method: 'auto',
+    backend: 'auto', lang_list: 'ch', parse_method: 'auto',
     return_md: 'true', return_middle_json: 'true', return_images: 'true', return_model_output: 'false',
     priority: '5', start_page_id: '0', end_page_id: '99999', ...options,
   }

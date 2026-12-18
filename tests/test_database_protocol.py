@@ -41,5 +41,6 @@ async def test_legacy_instance_defaults(temp_db):
     await database.init_database()
     await database.save_instance(instance_id="i3", name="n", url="http://x")
     row = next(r for r in await database.load_instances() if r["id"] == "i3")
-    assert row["protocol"] == "file_parse"
+    assert row["protocol"] == "mineru_async"
+    assert row["backend"] == "auto"
     assert row["poll_interval"] == 3

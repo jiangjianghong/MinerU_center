@@ -2,6 +2,7 @@
 
 import os
 import json
+from contextlib import asynccontextmanager
 import aiosqlite
 from typing import Any
 from datetime import datetime
@@ -12,13 +13,30 @@ from ..utils.time import to_utc_iso, utc_now
 # Database file path
 DB_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "data", "mineru_center.db")
 
+_TASK_META_COLUMNS = (
+    "id, status, priority, payload, file_name, created_at, started_at, "
+    "completed_at, instance_id, instance_name, error, retry_count, duration, "
+    "request_url, backend, version, file_names, is_async, upstream_task_id, "
+    "result_path, result_content_type, result_size, response_format_zip, result_expired"
+)
+
+
+@asynccontextmanager
+async def _connect():
+    async with aiosqlite.connect(DB_PATH, timeout=30.0) as db:
+        await db.execute("PRAGMA busy_timeout=30000")
+        await db.execute("PRAGMA synchronous=NORMAL")
+        yield db
+
 
 async def init_database() -> None:
     """Initialize the database and create tables."""
     # Ensure data directory exists
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with _connect() as db:
+        await db.execute("PRAGMA journal_mode=WAL")
+
         # Config table - stores key-value pairs
         await db.execute("""
             CREATE TABLE IF NOT EXISTS config (
@@ -42,13 +60,13 @@ async def init_database() -> None:
 
         # Migrate: add backend column if missing
         try:
-            await db.execute("ALTER TABLE instances ADD COLUMN backend TEXT DEFAULT 'pipeline'")
+            await db.execute("ALTER TABLE instances ADD COLUMN backend TEXT DEFAULT 'auto'")
         except Exception:
             pass  # Column already exists
 
         # Migrate: add protocol-related columns if missing
         for ddl in (
-            "ALTER TABLE instances ADD COLUMN protocol TEXT DEFAULT 'file_parse'",
+            "ALTER TABLE instances ADD COLUMN protocol TEXT DEFAULT 'mineru_async'",
             "ALTER TABLE instances ADD COLUMN api_key TEXT",
             "ALTER TABLE instances ADD COLUMN model TEXT",
             "ALTER TABLE instances ADD COLUMN poll_interval INTEGER DEFAULT 3",
@@ -80,15 +98,24 @@ async def init_database() -> None:
             )
         """)
 
-        try:
-            await db.execute("ALTER TABLE tasks ADD COLUMN request_url TEXT")
-        except Exception:
-            pass
-
-        try:
-            await db.execute("ALTER TABLE tasks ADD COLUMN result TEXT")
-        except Exception:
-            pass
+        for ddl in (
+            "ALTER TABLE tasks ADD COLUMN request_url TEXT",
+            "ALTER TABLE tasks ADD COLUMN result TEXT",
+            "ALTER TABLE tasks ADD COLUMN backend TEXT",
+            "ALTER TABLE tasks ADD COLUMN version TEXT",
+            "ALTER TABLE tasks ADD COLUMN file_names TEXT",
+            "ALTER TABLE tasks ADD COLUMN is_async INTEGER DEFAULT 0",
+            "ALTER TABLE tasks ADD COLUMN upstream_task_id TEXT",
+            "ALTER TABLE tasks ADD COLUMN result_path TEXT",
+            "ALTER TABLE tasks ADD COLUMN result_content_type TEXT",
+            "ALTER TABLE tasks ADD COLUMN result_size INTEGER",
+            "ALTER TABLE tasks ADD COLUMN response_format_zip INTEGER DEFAULT 0",
+            "ALTER TABLE tasks ADD COLUMN result_expired INTEGER DEFAULT 0",
+        ):
+            try:
+                await db.execute(ddl)
+            except Exception:
+                pass
 
         # Create indexes for tasks table
         await db.execute("""
@@ -101,6 +128,9 @@ async def init_database() -> None:
             CREATE INDEX IF NOT EXISTS idx_tasks_status_created_at
             ON tasks(status, created_at DESC)
         """)
+        await db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_tasks_completed_at ON tasks(completed_at)
+        """)
 
         await db.commit()
 
@@ -110,7 +140,7 @@ async def load_config() -> CenterConfig:
     config_data = {}
 
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with _connect() as db:
             async with db.execute("SELECT key, value FROM config") as cursor:
                 async for row in cursor:
                     key, value = row
@@ -127,7 +157,7 @@ async def load_config() -> CenterConfig:
 
 async def save_config(config: CenterConfig) -> None:
     """Save configuration to database."""
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with _connect() as db:
         for key, value in config.model_dump().items():
             await db.execute(
                 "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
@@ -141,10 +171,11 @@ async def load_instances() -> list[dict[str, Any]]:
     instances = []
 
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with _connect() as db:
             db.row_factory = aiosqlite.Row
             async with db.execute("SELECT * FROM instances") as cursor:
                 async for row in cursor:
+                    keys = row.keys()
                     instances.append({
                         "id": row["id"],
                         "name": row["name"],
@@ -152,13 +183,13 @@ async def load_instances() -> list[dict[str, Any]]:
                         "enabled": bool(row["enabled"]),
                         "total_tasks": row["total_tasks"],
                         "failed_tasks": row["failed_tasks"],
-                        "backend": row["backend"] if "backend" in row.keys() else "pipeline",
-                        "protocol": row["protocol"] if "protocol" in row.keys() and row["protocol"] else "file_parse",
-                        "api_key": row["api_key"] if "api_key" in row.keys() else None,
-                        "model": row["model"] if "model" in row.keys() else None,
-                        "poll_interval": row["poll_interval"] if "poll_interval" in row.keys() and row["poll_interval"] is not None else 3,
-                        "max_concurrency": row["max_concurrency"] if "max_concurrency" in row.keys() and row["max_concurrency"] is not None else 1,
-                        "schedule_priority": row["schedule_priority"] if "schedule_priority" in row.keys() and row["schedule_priority"] is not None else 0,
+                        "backend": row["backend"] if "backend" in keys and row["backend"] else "auto",
+                        "protocol": row["protocol"] if "protocol" in keys and row["protocol"] else "mineru_async",
+                        "api_key": row["api_key"] if "api_key" in keys else None,
+                        "model": row["model"] if "model" in keys else None,
+                        "poll_interval": row["poll_interval"] if "poll_interval" in keys and row["poll_interval"] is not None else 3,
+                        "max_concurrency": row["max_concurrency"] if "max_concurrency" in keys and row["max_concurrency"] is not None else 1,
+                        "schedule_priority": row["schedule_priority"] if "schedule_priority" in keys and row["schedule_priority"] is not None else 0,
                     })
     except Exception:
         pass
@@ -168,14 +199,12 @@ async def load_instances() -> list[dict[str, Any]]:
 
 async def save_instance(instance_id: str, name: str, url: str, enabled: bool = True,
                         total_tasks: int = 0, failed_tasks: int = 0,
-                        backend: str = "pipeline", protocol: str = "file_parse",
+                        backend: str = "auto", protocol: str = "mineru_async",
                         api_key: str | None = None, model: str | None = None,
                         poll_interval: int = 3, max_concurrency: int = 1,
                         schedule_priority: int = 0) -> None:
     """Save or update an instance in database."""
-    from datetime import datetime
-
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with _connect() as db:
         await db.execute("""
             INSERT OR REPLACE INTO instances
             (id, name, url, enabled, total_tasks, failed_tasks, created_at,
@@ -189,14 +218,14 @@ async def save_instance(instance_id: str, name: str, url: str, enabled: bool = T
 
 async def delete_instance(instance_id: str) -> None:
     """Delete an instance from database."""
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with _connect() as db:
         await db.execute("DELETE FROM instances WHERE id = ?", (instance_id,))
         await db.commit()
 
 
 async def update_instance_enabled(instance_id: str, enabled: bool) -> None:
     """Update instance enabled status."""
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with _connect() as db:
         await db.execute(
             "UPDATE instances SET enabled = ? WHERE id = ?",
             (int(enabled), instance_id)
@@ -241,7 +270,7 @@ async def update_instance_config(instance_id: str, name: str | None = None,
         return
 
     params.append(instance_id)
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with _connect() as db:
         await db.execute(
             f"UPDATE instances SET {', '.join(updates)} WHERE id = ?",
             tuple(params)
@@ -251,7 +280,7 @@ async def update_instance_config(instance_id: str, name: str | None = None,
 
 async def update_instance_stats(instance_id: str, total_tasks: int, failed_tasks: int) -> None:
     """Update instance task statistics."""
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with _connect() as db:
         await db.execute(
             "UPDATE instances SET total_tasks = ?, failed_tasks = ? WHERE id = ?",
             (total_tasks, failed_tasks, instance_id)
@@ -268,7 +297,9 @@ async def save_task(task_id: str, status: str, priority: int, payload: dict | No
                     completed_at: str | None = None, instance_id: str | None = None,
                     instance_name: str | None = None, error: str | None = None,
                     retry_count: int = 0, duration: float | None = None,
-                    request_url: str | None = None) -> None:
+                    request_url: str | None = None, backend: str | None = None,
+                    file_names: list[str] | None = None, is_async: bool = False,
+                    response_format_zip: bool = False) -> None:
     """Save or update a task record in the database.
 
     Note: payload should NOT include file_base64 to avoid large data storage.
@@ -278,42 +309,48 @@ async def save_task(task_id: str, status: str, priority: int, payload: dict | No
         payload = {k: v for k, v in payload.items() if k != 'file_base64'}
 
     payload_json = json.dumps(payload) if payload else None
+    file_names_json = json.dumps(file_names) if file_names is not None else None
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with _connect() as db:
         await db.execute("""
             INSERT OR REPLACE INTO tasks
             (id, status, priority, payload, file_name, created_at, started_at,
-             completed_at, instance_id, instance_name, error, retry_count, duration, request_url)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             completed_at, instance_id, instance_name, error, retry_count, duration,
+             request_url, backend, file_names, is_async, response_format_zip)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (task_id, status, priority, payload_json, file_name, created_at,
               started_at, completed_at, instance_id, instance_name, error,
-              retry_count, duration, request_url))
+              retry_count, duration, request_url, backend, file_names_json,
+              int(bool(is_async)), int(bool(response_format_zip))))
         await db.commit()
 
 
 async def update_task_status(task_id: str, status: str, **kwargs) -> None:
-    """Update task status and optional fields.
-
-    Allowed kwargs: started_at, completed_at, instance_id, instance_name,
-                   error, retry_count, duration
-    """
+    """Update task status and optional fields."""
     updates = ["status = ?"]
-    params = [status]
+    params: list[Any] = [status]
 
-    allowed_fields = ['started_at', 'completed_at', 'instance_id', 'instance_name',
-                      'error', 'retry_count', 'duration', 'request_url', 'result']
+    allowed_fields = [
+        'started_at', 'completed_at', 'instance_id', 'instance_name',
+        'error', 'retry_count', 'duration', 'request_url', 'result',
+        'backend', 'version', 'file_names', 'is_async', 'upstream_task_id',
+        'result_path', 'result_content_type', 'result_size',
+        'response_format_zip', 'result_expired',
+    ]
 
     for field in allowed_fields:
         if field in kwargs:
             updates.append(f"{field} = ?")
             value = kwargs[field]
-            if field == 'result' and value is not None and not isinstance(value, str):
+            if field in ('result', 'file_names') and value is not None and not isinstance(value, str):
                 value = json.dumps(value)
+            elif field in ('is_async', 'response_format_zip', 'result_expired') and value is not None:
+                value = int(bool(value))
             params.append(value)
 
     params.append(task_id)
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with _connect() as db:
         await db.execute(
             f"UPDATE tasks SET {', '.join(updates)} WHERE id = ?",
             tuple(params)
@@ -321,23 +358,36 @@ async def update_task_status(task_id: str, status: str, **kwargs) -> None:
         await db.commit()
 
 
-async def get_task(task_id: str) -> dict[str, Any] | None:
-    """按 ID 取单个任务（含反序列化的 result）。"""
-    async with aiosqlite.connect(DB_PATH) as db:
+async def get_task(task_id: str, *, include_result: bool = True) -> dict[str, Any] | None:
+    """按 ID 取单个任务（可选是否读取与反序列化大字段 result）。"""
+    cols = "*" if include_result else _TASK_META_COLUMNS
+    async with _connect() as db:
         db.row_factory = aiosqlite.Row
-        async with db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)) as cursor:
+        async with db.execute(f"SELECT {cols} FROM tasks WHERE id = ?", (task_id,)) as cursor:
             row = await cursor.fetchone()
             if not row:
                 return None
             keys = row.keys()
             data = {k: row[k] for k in keys}
-            if "result" in keys and row["result"]:
+            if include_result and "result" in keys and row["result"]:
                 try:
                     data["result"] = json.loads(row["result"])
                 except (json.JSONDecodeError, TypeError):
                     data["result"] = None
             else:
                 data["result"] = None
+
+            if "file_names" in keys and row["file_names"]:
+                try:
+                    parsed_names = json.loads(row["file_names"])
+                    data["file_names"] = parsed_names if isinstance(parsed_names, list) else []
+                except (json.JSONDecodeError, TypeError):
+                    data["file_names"] = []
+            else:
+                data["file_names"] = []
+
+            for bool_field in ("is_async", "response_format_zip", "result_expired"):
+                data[bool_field] = bool(data.get(bool_field))
             return data
 
 
@@ -356,7 +406,7 @@ async def get_tasks_by_status(status: str | None = None, page: int = 1,
     tasks = []
     offset = (page - 1) * page_size
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with _connect() as db:
         db.row_factory = aiosqlite.Row
 
         # Build query based on status filter
@@ -421,10 +471,48 @@ async def get_tasks_by_status(status: str | None = None, page: int = 1,
     return tasks, total
 
 
+async def get_active_task_ids() -> list[str]:
+    """Return IDs of tasks currently in pending or running state."""
+    async with _connect() as db:
+        async with db.execute(
+            "SELECT id FROM tasks WHERE status IN ('pending', 'running')"
+        ) as cursor:
+            return [row[0] for row in await cursor.fetchall()]
+
+
+async def expire_tasks_before(cutoff_iso: str) -> list[str]:
+    """Mark terminal tasks completed at or before cutoff_iso as expired and return their IDs."""
+    async with _connect() as db:
+        async with db.execute(
+            """SELECT id FROM tasks
+               WHERE status IN ('completed', 'failed', 'timeout', 'cancelled')
+                 AND COALESCE(result_expired, 0) = 0
+                 AND completed_at IS NOT NULL
+                 AND completed_at <= ?""",
+            (cutoff_iso,),
+        ) as cursor:
+            expired_ids = [row[0] for row in await cursor.fetchall()]
+
+        if not expired_ids:
+            return []
+
+        for idx in range(0, len(expired_ids), 500):
+            batch = expired_ids[idx:idx + 500]
+            placeholders = ",".join("?" for _ in batch)
+            await db.execute(
+                f"""UPDATE tasks
+                    SET result_expired = 1, result_path = NULL, result = NULL, result_size = NULL
+                    WHERE id IN ({placeholders})""",
+                tuple(batch),
+            )
+        await db.commit()
+        return expired_ids
+
+
 async def fail_interrupted_tasks(error: str) -> int:
     """Mark tasks that cannot be resumed after a process restart as failed."""
     completed_at = to_utc_iso(utc_now())
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with _connect() as db:
         cursor = await db.execute(
             """UPDATE tasks SET status = 'failed', completed_at = ?, error = ?
                WHERE status IN ('pending', 'running')""",
@@ -436,7 +524,7 @@ async def fail_interrupted_tasks(error: str) -> int:
 
 async def clear_legacy_request_urls() -> int:
     """Remove old backend URLs that were stored before request_url meant client IP."""
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with _connect() as db:
         cursor = await db.execute(
             """UPDATE tasks SET request_url = NULL
                WHERE request_url IS NOT NULL AND request_url LIKE '%/file_parse'"""
@@ -460,7 +548,7 @@ async def get_task_stats() -> dict[str, int]:
         "cancelled": 0
     }
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with _connect() as db:
         async with db.execute("""
             SELECT status, COUNT(*) as count
             FROM tasks
@@ -490,7 +578,7 @@ async def get_pending_tasks_position(task_id: str) -> int:
     - Higher priority, OR
     - Same priority but created earlier
     """
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with _connect() as db:
         db.row_factory = aiosqlite.Row
 
         # First get the task's priority and created_at

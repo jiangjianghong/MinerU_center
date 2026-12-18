@@ -6,7 +6,12 @@ from httpx import ASGITransport
 from app.main import app
 from app.api import tasks as tasks_api
 from app.models.task import Task, TaskStatus
-from app.services import debug_store
+from app.services import debug_store, task_store
+
+
+@pytest.fixture(autouse=True)
+def _isolate_tasks_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(task_store, "TASKS_DIR", str(tmp_path / "tasks"))
 
 
 class FakeQueue:

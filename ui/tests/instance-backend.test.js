@@ -28,7 +28,7 @@ test('add submits custom text and resets the form after success', async () => {
   Object.assign(f.newInstance, { name: 'node', url: 'http://mineru', backend: 'custom', customBackend: ' My Backend/自定义 ' })
   await f.addInstance()
   assert.equal(f.calls[0][2], 'My Backend/自定义')
-  assert.equal(f.newInstance.backend, 'pipeline')
+  assert.equal(f.newInstance.backend, 'auto')
   assert.equal(f.newInstance.customBackend, '')
 })
 
@@ -75,7 +75,7 @@ test('scheduling values submit, reset, and restore independently of protocol', a
 })
 
 test('all presets submit as-is and opening another instance clears custom text', async () => {
-  for (const backend of ['pipeline', 'vllm-async-engine', 'vlm-engine']) {
+  for (const backend of ['auto', 'pipeline', 'vllm-async-engine', 'vlm-engine', 'hybrid-engine']) {
     const f = form()
     Object.assign(f.newInstance, { name: 'node', url: 'http://mineru', backend, customBackend: 'ignored' })
     await f.addInstance()

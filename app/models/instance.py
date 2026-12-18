@@ -15,13 +15,16 @@ class InstanceStatus(str, Enum):
 
 class BackendType(str, Enum):
     """MinerU backend types"""
+    AUTO = "auto"
     PIPELINE = "pipeline"
     VLLM_ASYNC_ENGINE = "vllm-async-engine"
     VLM_ENGINE = "vlm-engine"
+    HYBRID_ENGINE = "hybrid-engine"
 
 
 class ProtocolType(str, Enum):
     """上游调用协议"""
+    MINERU_ASYNC = "mineru_async"    # MinerU 3.x 官方异步 /tasks
     FILE_PARSE = "file_parse"        # 同步 /file_parse
     ASYNC_GATEWAY = "async_gateway"  # 异步网关：提交→轮询→取结果
 
@@ -39,8 +42,8 @@ class MinerUInstance(BaseModel):
     failed_tasks: int = 0
     last_heartbeat: datetime | None = None
     enabled: bool = True
-    backend: BackendName = BackendType.PIPELINE.value
-    protocol: str = ProtocolType.FILE_PARSE.value
+    backend: BackendName = BackendType.AUTO.value
+    protocol: str = ProtocolType.MINERU_ASYNC.value
     api_key: str | None = None
     model: str | None = None
     poll_interval: int = Field(default=3, ge=1, le=60)
@@ -60,8 +63,8 @@ class MinerUInstance(BaseModel):
 class InstanceCreate(BaseModel):
     name: str
     url: str
-    backend: BackendName = BackendType.PIPELINE.value
-    protocol: str = ProtocolType.FILE_PARSE.value
+    backend: BackendName = BackendType.AUTO.value
+    protocol: str = ProtocolType.MINERU_ASYNC.value
     api_key: str | None = None
     model: str | None = None
     poll_interval: int = Field(default=3, ge=1, le=60)

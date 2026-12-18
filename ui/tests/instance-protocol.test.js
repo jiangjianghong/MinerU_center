@@ -24,7 +24,7 @@ function form() {
 test('async_gateway submit carries protocol fields in extra arg', async () => {
   const f = form()
   Object.assign(f.newInstance, {
-    name: 'gw', url: 'http://gw', backend: 'pipeline',
+    name: 'gw', url: 'http://gw', backend: 'auto',
     protocol: 'async_gateway', apiKey: 'sk-1', model: 'Mineru-3.4.5-SS', pollInterval: 5
   })
   await f.addInstance()
@@ -35,9 +35,18 @@ test('async_gateway submit carries protocol fields in extra arg', async () => {
   assert.equal(extra.poll_interval, 5)
 })
 
-test('file_parse submit sends file_parse protocol', async () => {
+test('default submit sends mineru_async protocol with poll_interval', async () => {
   const f = form()
-  Object.assign(f.newInstance, { name: 'n', url: 'http://x', backend: 'pipeline' })
+  Object.assign(f.newInstance, { name: 'n', url: 'http://x', pollInterval: 4 })
+  await f.addInstance()
+  assert.equal(f.calls[0][2], 'auto')
+  assert.equal(f.calls[0][3].protocol, 'mineru_async')
+  assert.equal(f.calls[0][3].poll_interval, 4)
+})
+
+test('explicit file_parse submit sends file_parse protocol', async () => {
+  const f = form()
+  Object.assign(f.newInstance, { name: 'n', url: 'http://x', backend: 'pipeline', protocol: 'file_parse' })
   await f.addInstance()
   assert.equal(f.calls[0][3].protocol, 'file_parse')
 })

@@ -1,10 +1,11 @@
+import asyncio
 import threading
 from typing import Callable
-import httpx
 
 from ..models.instance import MinerUInstance, InstanceStatus
 from ..utils.time import utc_now
 from .scheduling import select_instance
+from .upstream import get_shared_client
 
 
 class InstancePool:
@@ -29,8 +30,8 @@ class InstancePool:
             except Exception:
                 pass
 
-    def add_instance(self, url: str, name: str, backend: str = "pipeline",
-                     protocol: str = "file_parse", api_key: str | None = None,
+    def add_instance(self, url: str, name: str, backend: str = "auto",
+                     protocol: str = "mineru_async", api_key: str | None = None,
                      model: str | None = None, poll_interval: int = 3,
                      max_concurrency: int = 1, schedule_priority: int = 0) -> MinerUInstance:
         """Add a new instance to the pool."""
@@ -196,36 +197,47 @@ class InstancePool:
         with self._lock:
             return list(self._instances.values())
 
-    async def health_check(self, timeout: int | None = None) -> None:
-        """Check health of all instances.
+    async def _check_single_instance(self, instance: MinerUInstance, timeout: int) -> None:
+        if not instance.enabled:
+            return
 
-        MinerU API doesn't have a /health endpoint, so we use /docs or /openapi.json instead.
-        """
-        timeout = timeout or self._health_check_timeout
-        instances = self.get_all()
+        # 异步网关无健康端点且需鉴权，enabled 即视为可用
+        if instance.protocol == "async_gateway":
+            self.update_heartbeat(instance.id)
+            if instance.status in (InstanceStatus.OFFLINE, InstanceStatus.ERROR):
+                self.set_status(instance.id, InstanceStatus.BUSY if instance.active_task_ids else InstanceStatus.IDLE)
+            return
 
-        for instance in instances:
-            if not instance.enabled:
-                continue
+        headers = {"Authorization": f"Bearer {instance.api_key}"} if instance.api_key else {}
+        base = instance.url.rstrip("/")
+        try:
+            client = get_shared_client()
+            if instance.protocol == "file_parse":
+                response = await client.get(f"{base}/openapi.json", headers=headers, timeout=timeout)
+            else:
+                response = await client.get(f"{base}/health", headers=headers, timeout=timeout)
+                if response.status_code == 404:
+                    response = await client.get(f"{base}/openapi.json", headers=headers, timeout=timeout)
 
-            # 异步网关无健康端点且需鉴权，enabled 即视为可用
-            if instance.protocol == "async_gateway":
+            if response.status_code == 200:
                 self.update_heartbeat(instance.id)
                 if instance.status in (InstanceStatus.OFFLINE, InstanceStatus.ERROR):
                     self.set_status(instance.id, InstanceStatus.BUSY if instance.active_task_ids else InstanceStatus.IDLE)
-                continue
-
-            try:
-                async with httpx.AsyncClient(timeout=timeout) as client:
-                    # MinerU uses FastAPI, check /openapi.json for health
-                    response = await client.get(f"{instance.url}/openapi.json")
-                    if response.status_code == 200:
-                        self.update_heartbeat(instance.id)
-                        if instance.status in (InstanceStatus.OFFLINE, InstanceStatus.ERROR):
-                            self.set_status(instance.id, InstanceStatus.BUSY if instance.active_task_ids else InstanceStatus.IDLE)
-                    else:
-                        if not instance.active_task_ids:
-                            self.set_status(instance.id, InstanceStatus.ERROR)
-            except Exception:
+            else:
                 if not instance.active_task_ids:
-                    self.set_status(instance.id, InstanceStatus.OFFLINE)
+                    self.set_status(instance.id, InstanceStatus.ERROR)
+        except Exception:
+            if not instance.active_task_ids:
+                self.set_status(instance.id, InstanceStatus.OFFLINE)
+
+    async def health_check(self, timeout: int | None = None) -> None:
+        """Check health of all enabled instances concurrently."""
+        timeout = timeout or self._health_check_timeout
+        instances = self.get_all()
+        tasks = [
+            self._check_single_instance(instance, timeout)
+            for instance in instances
+            if instance.enabled
+        ]
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)

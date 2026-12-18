@@ -1,10 +1,14 @@
 from fastapi import APIRouter, HTTPException, Depends, Request
 from typing import Annotated
+import os
+import uuid
 
+from ..config import settings
 from ..models.task import Task, TaskCreate, TaskResponse, TaskStatus
 from ..services.queue_manager import QueueManager
 from ..services.scheduler import Scheduler
-from ..services import database
+from ..services import database, task_store
+from ..services.upstream.common import to_bool
 from ..models.config import CenterConfig
 from ..utils.time import to_utc_iso
 from ..utils.request_source import get_client_ip
@@ -34,54 +38,102 @@ async def create_task(
     task_create: TaskCreate,
     queue: Annotated[QueueManager, Depends(get_queue_manager)],
     sched: Annotated[Scheduler, Depends(get_scheduler)],
-    cfg: Annotated[CenterConfig, Depends(get_config)]
+    cfg: Annotated[CenterConfig, Depends(get_config)],
 ):
     """Submit a new task."""
-    # Check queue size
     if queue.size() >= cfg.max_queue_size:
         raise HTTPException(status_code=429, detail="Queue is full")
 
-    # Create task
+    task_id = str(uuid.uuid4())
+    payload = dict(task_create.payload or {})
+    file_names: list[str] = []
+
+    raw_b64 = payload.pop("file_base64", None)
+    if raw_b64:
+        upload_meta = await task_store.save_base64_upload(
+            task_id,
+            payload.get("file_name") or "document.pdf",
+            raw_b64,
+            max_bytes=settings.max_upload_bytes,
+        )
+        payload["uploads"] = [upload_meta]
+        payload["file_name"] = upload_meta["original_name"]
+        file_names = [upload_meta["stem"]]
+    elif payload.get("file_name"):
+        file_names = [os.path.splitext(str(payload["file_name"]))[0]]
+
+    backend = (payload.get("backend") or "").strip() if isinstance(payload.get("backend"), str) else ""
+    backend = backend or "auto"
+    payload["backend"] = backend
+
+    is_async = bool(task_create.async_mode)
+    response_format_zip = to_bool(payload.get("response_format_zip", False))
+
     task = Task(
-        payload=task_create.payload,
+        id=task_id,
+        payload=payload,
         priority=task_create.priority if cfg.enable_priority else 5,
         request_url=get_client_ip(request),
+        backend=backend,
+        file_names=file_names,
+        is_async=is_async,
+        response_format_zip=response_format_zip,
     )
 
-    # Save task to database
-    file_name = task_create.payload.get("file_name") if task_create.payload else None
+    file_name = payload.get("file_name")
     try:
         await database.save_task(
             task_id=task.id,
             status=task.status.value,
             priority=task.priority,
-            payload=task_create.payload,
+            payload=payload,
             file_name=file_name,
             created_at=to_utc_iso(task.created_at),
             request_url=task.request_url,
+            backend=backend,
+            file_names=file_names,
+            is_async=is_async,
+            response_format_zip=response_format_zip,
         )
     except Exception as e:
         import logging
         logging.error(f"Failed to save task to database: {e}")
 
-    # Sync mode: pre-register the future before enqueue to avoid a race
-    # where the task completes before wait_for_task is called.
-    if not task_create.async_mode:
+    if not is_async:
         sched.pre_register_task_future(task.id)
 
-    # Add to queue
     queue.enqueue(task)
+    sched.notify_wakeup()
 
     base = str(request.base_url)
 
-    if task_create.async_mode:
-        # Async mode: return immediately
+    if is_async:
         return build_envelope(task, base, include_results=False)
 
-    # Sync mode: wait for completion
     completed_task = await sched.wait_for_task(task.id)
     if completed_task is None:
         raise HTTPException(status_code=500, detail="Task execution failed")
+
+    if (
+        completed_task.status == TaskStatus.COMPLETED
+        and completed_task.result_path
+        and not completed_task.response_format_zip
+        and "zip" not in (completed_task.result_content_type or "").lower()
+    ):
+        try:
+            abs_path = task_store.resolve_path(completed_task.result_path)
+            if abs_path.is_file():
+                env = build_envelope(completed_task, base, include_results=False)
+                env.pop("version", None)
+                env.pop("results", None)
+                return await task_store.stream_merged_json_result(
+                    env,
+                    abs_path,
+                    has_backend=bool(completed_task.result_has_backend),
+                )
+        except ValueError:
+            pass
+
     include = completed_task.status == TaskStatus.COMPLETED
     return build_envelope(completed_task, base, include_results=include)
 
@@ -109,34 +161,78 @@ async def list_failed_tasks():
     }
 
 
-@router.get("/{task_id}", response_model=TaskResponse)
+@router.get("/{task_id}")
 async def get_task(
     task_id: str,
     queue: Annotated[QueueManager, Depends(get_queue_manager)],
-    sched: Annotated[Scheduler, Depends(get_scheduler)]
+    sched: Annotated[Scheduler, Depends(get_scheduler)],
 ):
-    """Get task status and result."""
-    # Check queue
+    """Get task status and result (falls back to SQLite for finished tasks)."""
     task = queue.get(task_id)
     if task:
         return TaskResponse(
             task_id=task.id,
             status=task.status,
             position=queue.get_position(task_id),
-            error=task.error
+            error=task.error,
         )
 
-    # Check running tasks
     task = sched.get_running_task(task_id)
     if task:
         return TaskResponse(
             task_id=task.id,
             status=task.status,
             result=task.result,
-            error=task.error
+            error=task.error,
         )
 
-    raise HTTPException(status_code=404, detail="Task not found")
+    row = await database.get_task(task_id, include_result=False)
+    if not row:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    if row["status"] == TaskStatus.COMPLETED.value and not row.get("result_expired"):
+        result_path = row.get("result_path")
+        if result_path:
+            is_zip = bool(row.get("response_format_zip")) or (
+                "zip" in (row.get("result_content_type") or "").lower()
+            )
+            if is_zip:
+                return TaskResponse(
+                    task_id=row["id"],
+                    status=row["status"],
+                    result={"result_url": f"/tasks/{task_id}/result"},
+                    error=row.get("error"),
+                )
+            try:
+                abs_path = task_store.resolve_path(result_path)
+                if abs_path.is_file():
+                    return await task_store.stream_wrapped_json_result(
+                        {
+                            "task_id": row["id"],
+                            "status": row["status"],
+                            "position": None,
+                            "error": row.get("error"),
+                        },
+                        "result",
+                        abs_path,
+                    )
+            except ValueError:
+                pass
+        else:
+            full_row = await database.get_task(task_id, include_result=True)
+            if full_row:
+                return TaskResponse(
+                    task_id=full_row["id"],
+                    status=full_row["status"],
+                    result=full_row.get("result"),
+                    error=full_row.get("error"),
+                )
+
+    return TaskResponse(
+        task_id=row["id"],
+        status=row["status"],
+        error=row.get("error"),
+    )
 
 
 @router.get("")
@@ -145,18 +241,10 @@ async def list_tasks(
     sched: Annotated[Scheduler, Depends(get_scheduler)],
     status: str | None = None,
     page: int = 1,
-    page_size: int = 50
+    page_size: int = 50,
 ):
-    """Get list of tasks with pagination.
-
-    Args:
-        status: Filter by status (pending, running, completed, failed, or None for all)
-        page: Page number (1-indexed)
-        page_size: Number of items per page (default 50)
-    """
-    # For pending and running status, combine database data with in-memory data for accuracy
+    """Get list of tasks with pagination."""
     if status == "pending":
-        # Get pending tasks from queue (in-memory) for accurate queue position
         tasks = []
         for position, task in enumerate(queue.get_all(), start=1):
             tasks.append({
@@ -170,7 +258,6 @@ async def list_tasks(
             })
 
         total = len(tasks)
-        # Apply pagination
         start = (page - 1) * page_size
         end = start + page_size
         tasks = tasks[start:end]
@@ -178,7 +265,6 @@ async def list_tasks(
         return {"tasks": tasks, "total": total, "page": page, "page_size": page_size}
 
     elif status == "running":
-        # Get running tasks from scheduler (in-memory) for accuracy
         tasks = []
         for task in sched.get_all_running_tasks():
             instance = None
@@ -200,7 +286,6 @@ async def list_tasks(
             })
 
         total = len(tasks)
-        # Apply pagination
         start = (page - 1) * page_size
         end = start + page_size
         tasks = tasks[start:end]
@@ -208,7 +293,6 @@ async def list_tasks(
         return {"tasks": tasks, "total": total, "page": page, "page_size": page_size}
 
     else:
-        # For completed, failed, or all tasks - query from database
         db_tasks, total = await database.get_tasks_by_status(status, page, page_size)
 
         tasks = []
@@ -236,7 +320,7 @@ async def list_tasks(
 @router.delete("/{task_id}")
 async def cancel_task(
     task_id: str,
-    sched: Annotated[Scheduler, Depends(get_scheduler)]
+    sched: Annotated[Scheduler, Depends(get_scheduler)],
 ):
     """Cancel a task."""
     if await sched.cancel_task(task_id):
@@ -247,7 +331,7 @@ async def cancel_task(
 @router.post("/{task_id}/retry")
 async def retry_task(
     task_id: str,
-    sched: Annotated[Scheduler, Depends(get_scheduler)]
+    sched: Annotated[Scheduler, Depends(get_scheduler)],
 ):
     """Retry a single failed task."""
     if await sched.retry_failed_task(task_id):
@@ -257,7 +341,7 @@ async def retry_task(
 
 @router.post("/retry-all")
 async def retry_all_tasks(
-    sched: Annotated[Scheduler, Depends(get_scheduler)]
+    sched: Annotated[Scheduler, Depends(get_scheduler)],
 ):
     """Retry all failed tasks."""
     count = await sched.retry_all_failed_tasks()

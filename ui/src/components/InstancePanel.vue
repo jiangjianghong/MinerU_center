@@ -49,7 +49,7 @@
               </div>
               <div class="detail-row">
                 <span class="detail-icon">⚙️</span>
-                <span class="detail-value">{{ instance.backend || 'pipeline' }}</span>
+                <span class="detail-value">{{ instance.backend || 'auto' }}</span>
               </div>
               <div class="detail-row" :class="{ active: (instance.active_task_count || 0) > 0 }">
                 <span class="detail-icon">⚡</span>
@@ -169,6 +169,7 @@
               <div class="form-group">
                 <label class="form-label">{{ t('instances.protocol') }}</label>
                 <select v-model="newInstance.protocol" class="clay-input">
+                  <option value="mineru_async">{{ t('instances.protocolMineruAsync') }}</option>
                   <option value="file_parse">{{ t('instances.protocolFileParse') }}</option>
                   <option value="async_gateway">{{ t('instances.protocolAsyncGateway') }}</option>
                 </select>
@@ -179,6 +180,8 @@
                   <label class="form-label">{{ t('instances.model') }}</label>
                   <input v-model="newInstance.model" class="clay-input"
                          :placeholder="t('instances.modelPlaceholder')" />
+                </template>
+                <template v-if="newInstance.protocol === 'mineru_async' || newInstance.protocol === 'async_gateway'">
                   <label class="form-label">{{ t('instances.pollInterval') }}</label>
                   <input v-model.number="newInstance.pollInterval" type="number" min="1" max="60"
                          class="clay-input" />
@@ -274,6 +277,7 @@
               <div class="form-group">
                 <label class="form-label">{{ t('instances.protocol') }}</label>
                 <select v-model="editInstance.protocol" class="clay-input">
+                  <option value="mineru_async">{{ t('instances.protocolMineruAsync') }}</option>
                   <option value="file_parse">{{ t('instances.protocolFileParse') }}</option>
                   <option value="async_gateway">{{ t('instances.protocolAsyncGateway') }}</option>
                 </select>
@@ -284,6 +288,8 @@
                   <label class="form-label">{{ t('instances.model') }}</label>
                   <input v-model="editInstance.model" class="clay-input"
                          :placeholder="t('instances.modelPlaceholder')" />
+                </template>
+                <template v-if="editInstance.protocol === 'mineru_async' || editInstance.protocol === 'async_gateway'">
                   <label class="form-label">{{ t('instances.pollInterval') }}</label>
                   <input v-model.number="editInstance.pollInterval" type="number" min="1" max="60"
                          class="clay-input" />
@@ -319,9 +325,11 @@ const { instances } = storeToRefs(store)
 const { t } = useI18n()
 
 const backendPresets = [
+  { value: 'auto', label: 'Auto', description: 'auto' },
   { value: 'pipeline', label: 'Pipeline', description: 'pipeline' },
   { value: 'vllm-async-engine', label: 'vLLM Async', description: 'vllm-async-engine' },
-  { value: 'vlm-engine', label: 'vLM Engine', description: 'vlm-engine' }
+  { value: 'vlm-engine', label: 'vLM Engine', description: 'vlm-engine' },
+  { value: 'hybrid-engine', label: 'Hybrid Engine', description: 'hybrid-engine' }
 ]
 const backendOptions = [...backendPresets, { value: 'custom' }]
 
@@ -331,7 +339,9 @@ function resolveBackend(form) {
 
 function protocolExtra(form) {
   const extra = { protocol: form.protocol }
-  if (form.protocol === 'async_gateway') {
+  if (form.protocol === 'mineru_async') {
+    extra.poll_interval = Number(form.pollInterval) || 3
+  } else if (form.protocol === 'async_gateway') {
     extra.api_key = form.apiKey.trim()
     extra.model = form.model.trim()
     extra.poll_interval = Number(form.pollInterval) || 3
@@ -347,25 +357,25 @@ function schedulingExtra(form) {
 }
 
 const showAddDialog = ref(false)
-const newInstance = reactive({ name: '', url: '', backend: 'pipeline', customBackend: '',
-  protocol: 'file_parse', apiKey: '', model: '', pollInterval: 3,
+const newInstance = reactive({ name: '', url: '', backend: 'auto', customBackend: '',
+  protocol: 'mineru_async', apiKey: '', model: '', pollInterval: 3,
   maxConcurrency: 1, schedulePriority: 0 })
 
 const showEditDialog = ref(false)
-const editInstance = reactive({ id: '', name: '', url: '', backend: 'pipeline', customBackend: '',
-  hasRunningTask: false, protocol: 'file_parse', apiKey: '', model: '', pollInterval: 3,
+const editInstance = reactive({ id: '', name: '', url: '', backend: 'auto', customBackend: '',
+  hasRunningTask: false, protocol: 'mineru_async', apiKey: '', model: '', pollInterval: 3,
   maxConcurrency: 1, schedulePriority: 0 })
 
 function openEditDialog(instance) {
   editInstance.id = instance.id
   editInstance.name = instance.name
   editInstance.url = instance.url
-  const backend = instance.backend || 'pipeline'
+  const backend = instance.backend || 'auto'
   const isPreset = backendPresets.some(option => option.value === backend)
   editInstance.backend = isPreset ? backend : 'custom'
   editInstance.customBackend = isPreset ? '' : backend
   editInstance.hasRunningTask = (instance.active_task_count || 0) > 0
-  editInstance.protocol = instance.protocol || 'file_parse'
+  editInstance.protocol = instance.protocol || 'mineru_async'
   editInstance.apiKey = instance.api_key || ''
   editInstance.model = instance.model || ''
   editInstance.pollInterval = instance.poll_interval || 3
@@ -420,9 +430,9 @@ async function addInstance() {
     showAddDialog.value = false
     newInstance.name = ''
     newInstance.url = ''
-    newInstance.backend = 'pipeline'
+    newInstance.backend = 'auto'
     newInstance.customBackend = ''
-    newInstance.protocol = 'file_parse'
+    newInstance.protocol = 'mineru_async'
     newInstance.apiKey = ''
     newInstance.model = ''
     newInstance.pollInterval = 3

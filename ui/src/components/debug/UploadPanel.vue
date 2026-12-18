@@ -21,8 +21,10 @@
       <div class="opt-title">{{ t('debug.options.title') }}</div>
       <label class="opt-row"><span>{{ t('debug.options.backend') }}</span>
         <select v-model="opts.backend">
+          <option value="auto">auto</option>
           <option value="vlm-engine">vlm-engine</option>
           <option value="vllm-async-engine">vllm-async-engine</option>
+          <option value="hybrid-engine">hybrid-engine</option>
           <option value="custom">custom</option>
         </select>
       </label>
@@ -76,7 +78,7 @@ const file = ref(null)
 const dragOver = ref(false)
 const localError = ref('')
 const opts = reactive({
-  backend: 'vllm-async-engine', customBackend: '',
+  backend: 'auto', customBackend: '',
   lang_list: 'ch', parse_method: 'auto',
   return_md: true, return_middle_json: true, return_images: true, return_model_output: false,
   priority: 5, start_page_id: 0, end_page_id: '',

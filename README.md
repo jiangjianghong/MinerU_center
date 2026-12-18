@@ -99,14 +99,26 @@ npm run dev
 
 ## API 接口
 
-### 任务接口
+### MinerU 3.x 官方兼容接口（推荐下游直接调用）
+
+完全兼容 MinerU 3.4.5 `mineru-api` 请求参数与响应格式，支持多文件上传、`lang_list` 多语言、`response_format_zip` 与全部解析开关；`backend` 默认为 `auto`（透传到上游时若节点与请求均为 `auto` 则自动省略，由上游节点使用自身默认引擎）：
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/api/tasks` | 提交任务 |
-| GET | `/api/tasks/{task_id}` | 获取任务状态/结果 |
+| POST | `/tasks` | 官方异步提交（`multipart/form-data`），立即返回 `202 Accepted`（含 `task_id`、`status_url`、`result_url`、`queued_ahead`、`message`） |
+| POST | `/file_parse` | 兼容同步解析（支持可选 `async=true` 转为异步 `202`）；同步成功返回 `200`（JSON 或 ZIP + `X-MinerU-Task-*` 头），失败返回 `409`，队列满返回 `429` |
+| GET | `/tasks/{task_id}` | 查询任务状态（含 `queued_ahead`，不含 `results`） |
+| GET | `/tasks/{task_id}/result` | 获取任务结果：未完成返回 `202`、失败返回 `409`、完成返回 `200` 裸结果 JSON（`{backend, version, results}`）或 `.zip` 文件 |
+| GET | `/health` | 兼容健康检查，返回 `protocol_version`、队列/运行/完成/失败统计、保留周期等 |
+
+### 管理中心任务接口
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/api/tasks` | 提交任务（JSON） |
+| GET | `/api/tasks/{task_id}` | 获取任务状态/结果（支持已落盘完成的任务） |
 | GET | `/api/tasks` | 获取任务列表 |
-| DELETE | `/api/tasks/{task_id}` | 取消任务 |
+| DELETE | `/api/tasks/{task_id}` | 取消任务（排队中或运行中均可取消） |
 
 **提交任务请求体：**
 ```json
@@ -114,8 +126,9 @@ npm run dev
   "async": false,
   "priority": 5,
   "payload": {
-    "file_url": "...",
-    "options": {}
+    "file_name": "sample.pdf",
+    "file_base64": "<base64>",
+    "backend": "auto"
   }
 }
 ```
@@ -141,24 +154,23 @@ npm run dev
 | POST | `/api/instances/{id}/enable` | 启用实例 |
 | POST | `/api/instances/{id}/disable` | 禁用实例 |
 
-实例请求体除 `name`/`url` 外，支持上游协议相关字段 `protocol`/`api_key`/`model`/`poll_interval`（详见下文「上游调用协议」）。
+实例请求体除 `name`/`url` 外，支持 `backend`（默认 `auto`）、`protocol`（默认 `mineru_async`）、`api_key`、`model`、`poll_interval`、`max_concurrency`、`schedule_priority`。
 
-### 上游调用协议（实例级）
+### 上游调用协议（2×3 路由矩阵）
 
-实例新增 `protocol` 字段：
-- `file_parse`（默认）：同步调用上游 `/file_parse`。
-- `async_gateway`：异步网关（提交→轮询→取结果），适配第三方网关（如 token.ai-hf.cn）。
-  需同时配置 `api_key`（Bearer Token）、`model`（如 `Mineru-3.4.5-SS`）、`poll_interval`（轮询间隔秒，默认 3）。
+实例支持三种上游协议：
+- `mineru_async`（默认）：MinerU 3.x 官方异步协议（`POST /tasks` → 轮询 `GET /tasks/{id}` → `GET /tasks/{id}/result`）。
+- `file_parse`：同步调用上游 `POST /file_parse`。
+- `async_gateway`：第三方异步网关（`POST /v1/doc/tasks` → 轮询 → 取结果），需配置 `api_key`、`model`、`poll_interval`。
 
-下游调用方式不变：
-- 同步请求（`async=false`）阻塞返回统一信封（含 `results`）。
-- 异步请求（`async=true`）立即返回 `task_id` 与 `status_url`/`result_url`，
-  通过 `GET /tasks/{task_id}` 查状态、`GET /tasks/{task_id}/result` 取结果。
+**上下游路由规则**：**仅当**下游发起同步请求且上游实例配置为 `file_parse` 时，中心才同步转发到上游 `/file_parse`；若下游为异步请求且实例为 `file_parse`，中心自动改走 `mineru_async`（`/tasks`）以避免长连接阻塞风险；其余情况均走实例配置的异步协议。
 
-统一响应信封字段：`task_id`、`status`（pending/processing/completed/failed）、`backend`、`version`、
-`file_names`、`created_at`/`started_at`/`completed_at`、`error`、`status_url`、`result_url`、`results`。
+### 环境变量（`MINERU_CENTER_` 前缀）
 
-注意：`async_gateway` 下整个「排队+解析」受 `task_timeout` 约束，通常需调大该配置。
+- `MINERU_CENTER_TASKS_DIR`：任务上传与结果磁盘缓存目录（默认 `data/tasks`）
+- `MINERU_CENTER_MAX_UPLOAD_BYTES`：单次上传最大字节数（默认 `1073741824` 即 1GB，`0` 表示不限制）
+- `MINERU_CENTER_TASK_RETENTION_SECONDS`：终态任务产物磁盘保留秒数（默认 `86400` 即 24 小时，`0` 表示不自动清理）
+- `MINERU_CENTER_TASK_CLEANUP_INTERVAL_SECONDS`：过期产物清理扫描间隔秒数（默认 `300`）
 
 ### 配置接口
 
@@ -188,18 +200,18 @@ npm run dev
 
 ## 使用示例
 
-### 提交同步任务
+### 官方异步提交与轮询（推荐）
 ```bash
-curl -X POST http://localhost:8000/api/tasks \
-  -H "Content-Type: application/json" \
-  -d '{"payload": {"file_url": "test.pdf"}}'
+curl -X POST http://localhost:8000/tasks \
+  -F "files=@sample.pdf" \
+  -F "backend=auto"
 ```
 
-### 提交异步任务
+### 提交管理中心 JSON 任务
 ```bash
 curl -X POST http://localhost:8000/api/tasks \
   -H "Content-Type: application/json" \
-  -d '{"async": true, "priority": 8, "payload": {"file_url": "test.pdf"}}'
+  -d '{"async": true, "priority": 8, "payload": {"file_name": "sample.pdf", "file_base64": "<base64>"}}'
 ```
 
 ### 添加 MinerU 实例

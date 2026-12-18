@@ -21,20 +21,19 @@ class MinerUClient:
                 If payload backend is 'auto' or missing, it will be replaced
                 with the instance's backend value.
         """
-        # Backend conversion logic
-        payload_backend = payload.get("backend")
-        if payload_backend == "auto" or not payload_backend:
-            if instance_backend:
-                payload["backend"] = instance_backend
+        # Backend conversion logic (do not mutate caller payload; omit when both auto)
+        data = {k: v for k, v in payload.items() if k not in {"file_base64", "file_name", "backend", "uploads"}}
+        req_backend = (payload.get("backend") or "").strip() if isinstance(payload.get("backend"), str) else ""
+        inst_backend = (instance_backend or "").strip()
+        if req_backend and req_backend != "auto":
+            data["backend"] = req_backend
+        elif inst_backend and inst_backend != "auto":
+            data["backend"] = inst_backend
 
         # Decode file from base64
         file_base64 = payload.get("file_base64", "")
         file_name = payload.get("file_name", "document.pdf")
         file_content = await asyncio.to_thread(base64.b64decode, file_base64)
-
-        # Build form data (exclude file-related keys)
-        exclude_keys = {"file_base64", "file_name"}
-        data = {k: v for k, v in payload.items() if k not in exclude_keys}
 
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             response = await client.post(

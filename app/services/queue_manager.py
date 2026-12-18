@@ -74,13 +74,12 @@ class QueueManager:
         """Get all tasks in queue (sorted by priority)."""
         with self._lock:
             tasks = [t for t in self._queue if t.id in self._task_map]
-            return sorted(tasks, reverse=True)
+            return sorted(tasks)
 
     def _get_position_unlocked(self, task_id: str) -> int:
         """Get position of task in queue (1-indexed). Must hold lock."""
         sorted_tasks = sorted(
-            [t for t in self._queue if t.id in self._task_map],
-            reverse=True
+            [t for t in self._queue if t.id in self._task_map]
         )
         for i, task in enumerate(sorted_tasks):
             if task.id == task_id:
@@ -91,6 +90,18 @@ class QueueManager:
         """Get position of task in queue (1-indexed)."""
         with self._lock:
             return self._get_position_unlocked(task_id)
+
+    def get_queued_ahead(self, task_id: str) -> int | None:
+        """Return number of queued tasks strictly ahead of task_id, or None if not queued."""
+        with self._lock:
+            target = self._task_map.get(task_id)
+            if target is None:
+                return None
+            return sum(
+                1
+                for other in self._task_map.values()
+                if other.id != task_id and other < target
+            )
 
     def size(self) -> int:
         """Return number of tasks in queue."""

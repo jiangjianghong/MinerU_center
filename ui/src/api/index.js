@@ -33,7 +33,7 @@ export const tasksApi = {
 export const instancesApi = {
   list: () => api.get('/instances'),
 
-  add: (name, url, backend = 'pipeline', extra = {}) =>
+  add: (name, url, backend = 'auto', extra = {}) =>
     api.post('/instances', { name, url, backend, ...extra }),
 
   update: (instanceId, data) => api.patch(`/instances/${instanceId}`, data),
